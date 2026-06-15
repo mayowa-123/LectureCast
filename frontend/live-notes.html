@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Live Notes — LectureCast</title>
+  <link rel="stylesheet" href="main.css">
+  <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="live.css">
+  <link rel="stylesheet" href="responsive.css">
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+</head>
+<body>
+
+<div class="app-page" id="appPage" style="padding-bottom:0">
+
+  <!-- ── Top Bar ───────────────────────────────────────────── -->
+  <header style="display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid var(--border); background:var(--bg); position:sticky; top:0; z-index:50">
+    <a href="listening-room.html" class="live-bar-back" aria-label="Back">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </a>
+
+    <div style="display:flex; align-items:center; gap:8px">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="16" y1="13" x2="8" y2="13"/>
+        <line x1="16" y1="17" x2="8" y2="17"/>
+      </svg>
+      <h2 style="font-size:1.0625rem; font-weight:700">Live Notes</h2>
+    </div>
+
+    <div class="notes-live-badge" id="liveBadge">
+      <span class="dot dot-success dot-live"></span>
+      LIVE
+    </div>
+  </header>
+
+  <div style="padding:8px 16px; font-size:0.8125rem; color:var(--text-muted); border-bottom:1px solid var(--border); background:var(--surface)">
+    Notes are being typed by the lecturer in real-time
+  </div>
+
+  <!-- ── Notes Content ────────────────────────────────────── -->
+  <div style="flex:1; overflow-y:auto; padding:16px; padding-bottom:80px">
+
+    <div class="notes-editor-card">
+      <div class="notes-readonly-area" id="notesContent">
+        <h1>Lecture 5: Sorting Algorithms</h1>
+
+        <h2>Today's Topics:</h2>
+        <ol>
+          <li>
+            <strong>Quick Sort</strong>
+            <ul>
+              <li>Time Complexity: O(n log n) average</li>
+              <li>Space Complexity: O(log n)</li>
+              <li>Divide and conquer approach</li>
+            </ul>
+          </li>
+          <li>
+            <strong>Merge Sort</strong>
+            <ul>
+              <li>Time Complexity: O(n log n) guaranteed</li>
+              <li>Space Complexity: O(n)</li>
+              <li>Stable sorting algorithm</li>
+            </ul>
+          </li>
+        </ol>
+
+        <h2>Key Points:</h2>
+        <ul>
+          <li>Quick sort faster in practice</li>
+          <li>Merge sort more predictable <span class="typing-cursor" id="typingCursor"></span></li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="notes-last-updated" id="lastUpdated">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/>
+        <polyline points="12 6 12 12 16 14"/>
+      </svg>
+      Last updated: 2 min ago
+    </p>
+
+  </div>
+
+  <!-- ── Bottom Actions ────────────────────────────────────── -->
+  <div class="notes-actions-bar">
+    <button class="btn btn-primary flex-1" id="downloadNotesBtn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Download Notes
+    </button>
+    <button class="btn btn-primary flex-1" id="shareNotesBtn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+        <polyline points="16 6 12 2 8 6"/>
+        <line x1="12" y1="2" x2="12" y2="15"/>
+      </svg>
+      Share Notes
+    </button>
+  </div>
+
+</div>
+
+<div id="toast-container"></div>
+
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="notes.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Create Account — LectureCast</title>
+  <link rel="stylesheet" href="main.css">
+  <link rel="stylesheet" href="auth.css">
+  <link rel="stylesheet" href="responsive.css">
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+</head>
+<body>
+
+<div class="auth-page">
+
+  <header class="auth-header">
+    <a href="index.html" class="auth-back-btn" aria-label="Back">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </a>
+    <span class="auth-header-title">Create Account</span>
+    <div style="width:36px"></div>
+  </header>
+
+  <main class="auth-body">
+
+    <div class="auth-logo">
+      <div class="auth-logo-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="2"/>
+          <path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 7.76a6 6 0 0 0 0 8.49"/>
+        </svg>
+      </div>
+      <span class="auth-logo-text">LectureCast</span>
+    </div>
+
+    <h1 class="auth-heading">Join LectureCast</h1>
+    <p class="auth-subheading">Create your account to get started</p>
+
+    <!-- Step indicator -->
+    <div class="auth-steps" id="stepIndicator">
+      <div class="auth-step active" id="step1Indicator">
+        <span class="auth-step-num">1</span>
+        <span>Account</span>
+      </div>
+      <div class="auth-step-line" id="line1"></div>
+      <div class="auth-step" id="step2Indicator">
+        <span class="auth-step-num">2</span>
+        <span>Profile</span>
+      </div>
+      <div class="auth-step-line" id="line2"></div>
+      <div class="auth-step" id="step3Indicator">
+        <span class="auth-step-num">3</span>
+        <span>University</span>
+      </div>
+    </div>
+
+    <!-- Error alert -->
+    <div class="alert alert-error hidden mb-16" id="signupError" role="alert">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      <span id="signupErrorText">Something went wrong.</span>
+    </div>
+
+    <!-- ── STEP 1: Account ────────────────────────────────── -->
+    <div id="step1" class="auth-form">
+
+      <div class="form-group">
+        <label class="form-label">I am a…</label>
+        <div class="role-selector">
+          <label class="role-option">
+            <input type="radio" name="role" value="lecturer" id="roleLecturer">
+            <div class="role-card">
+              <div class="role-card-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                </svg>
+              </div>
+              <span class="role-card-label">Lecturer</span>
+              <span class="role-card-desc">Broadcast live lectures</span>
+            </div>
+          </label>
+          <label class="role-option">
+            <input type="radio" name="role" value="student" id="roleStudent" checked>
+            <div class="role-card">
+              <div class="role-card-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>
+                </svg>
+              </div>
+              <span class="role-card-label">Student</span>
+              <span class="role-card-desc">Join live lectures</span>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="signupEmail">Email address</label>
+        <div class="input-with-icon">
+          <span class="input-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+              <polyline points="22,6 12,13 2,6"/>
+            </svg>
+          </span>
+          <input type="email" id="signupEmail" class="form-input" placeholder="you@university.edu" autocomplete="email" required>
+        </div>
+        <span class="form-error hidden" id="emailError2"></span>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="signupPassword">Password</label>
+        <div class="input-with-icon">
+          <span class="input-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+          </span>
+          <input type="password" id="signupPassword" class="form-input" placeholder="Minimum 8 characters" autocomplete="new-password" required>
+          <button type="button" class="input-suffix" id="toggleSignupPw" aria-label="Toggle password">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
+        <!-- Password strength indicator -->
+        <div class="password-strength" id="passwordStrength" style="display:none">
+          <div class="strength-bar">
+            <div class="strength-segment" id="seg1"></div>
+            <div class="strength-segment" id="seg2"></div>
+            <div class="strength-segment" id="seg3"></div>
+            <div class="strength-segment" id="seg4"></div>
+          </div>
+          <span class="strength-label" id="strengthLabel">Weak</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="signupConfirmPassword">Confirm password</label>
+        <div class="input-with-icon">
+          <span class="input-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+          </span>
+          <input type="password" id="signupConfirmPassword" class="form-input" placeholder="Re-enter your password" autocomplete="new-password" required>
+        </div>
+        <span class="form-error hidden" id="confirmError"></span>
+      </div>
+
+      <button type="button" class="btn btn-primary btn-full btn-lg" id="step1Next">Continue</button>
+
+    </div>
+
+    <!-- ── STEP 2: Profile ────────────────────────────────── -->
+    <div id="step2" class="auth-form hidden">
+
+      <div class="form-group">
+        <label class="form-label" for="signupFullName">Full name</label>
+        <div class="input-with-icon">
+          <span class="input-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+          </span>
+          <input type="text" id="signupFullName" class="form-input" placeholder="Dr. Jane Smith" autocomplete="name" required>
+        </div>
+        <span class="form-error hidden" id="nameError"></span>
+      </div>
+
+      <!-- Student ID (for students only) -->
+      <div class="form-group" id="studentIdGroup">
+        <label class="form-label" for="signupStudentId">Student ID <span class="text-muted">(optional)</span></label>
+        <input type="text" id="signupStudentId" class="form-input" placeholder="e.g. 20CS1234">
+      </div>
+
+      <!-- Staff ID (for lecturers only, hidden by default) -->
+      <div class="form-group hidden" id="staffIdGroup">
+        <label class="form-label" for="signupStaffId">Staff / Employee ID <span class="text-muted">(optional)</span></label>
+        <input type="text" id="signupStaffId" class="form-input" placeholder="e.g. STAFF-456">
+      </div>
+
+      <div class="flex gap-12">
+        <button type="button" class="btn btn-secondary flex-1" id="step2Back">Back</button>
+        <button type="button" class="btn btn-primary flex-1" id="step2Next">Continue</button>
+      </div>
+
+    </div>
+
+    <!-- ── STEP 3: University ─────────────────────────────── -->
+    <div id="step3" class="auth-form hidden">
+
+      <p class="form-section-label">Institution</p>
+
+      <div class="form-group">
+        <label class="form-label" for="signupUniversity">University</label>
+        <div class="input-with-icon">
+          <span class="input-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/>
+              <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/>
+              <line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/>
+              <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/>
+            </svg>
+          </span>
+          <select id="signupUniversity" class="form-select" style="padding-left:42px" required>
+            <option value="">Select university…</option>
+          </select>
+        </div>
+        <span class="form-error hidden" id="universityError"></span>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="signupFaculty">Faculty</label>
+        <select id="signupFaculty" class="form-select" required disabled>
+          <option value="">Select faculty…</option>
+        </select>
+        <span class="form-error hidden" id="facultyError"></span>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="signupDepartment">Department</label>
+        <select id="signupDepartment" class="form-select" required disabled>
+          <option value="">Select department…</option>
+        </select>
+        <span class="form-error hidden" id="departmentError"></span>
+      </div>
+
+      <p class="auth-terms mb-16">
+        By creating an account you agree to our
+        <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a>.
+      </p>
+
+      <div class="flex gap-12">
+        <button type="button" class="btn btn-secondary flex-1" id="step3Back">Back</button>
+        <button type="button" class="btn btn-primary flex-1 btn-lg" id="step3Submit" disabled>
+          Create Account
+        </button>
+      </div>
+
+    </div>
+
+    <p class="auth-footer mt-24">
+      Already have an account? <a href="login.html">Sign in</a>
+    </p>
+
+  </main>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="universities.js"></script>
+  <script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="auth.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    SignupModule.init();
+  });
+</script>
+
+</body>
+</html>

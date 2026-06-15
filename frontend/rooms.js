@@ -1,0 +1,256 @@
+/* ============================================================
+   LectureCast — rooms.js
+   Real Firestore room CRUD + Realtime DB live sync
+   ============================================================ */
+
+var auth            = window.LectureCastFirebase.auth;
+var db              = window.LectureCastFirebase.db;
+var rtdb            = window.LectureCastFirebase.rtdb;
+var Collections     = window.LectureCastFirebase.Collections;
+var RTPaths         = window.LectureCastFirebase.RTPaths;
+var serverTimestamp = window.LectureCastFirebase.serverTimestamp;
+var rtdbTimestamp   = window.LectureCastFirebase.rtdbTimestamp;
+
+var RoomsModule = {
+
+  // ── Generate 6-char room code ─────────────────────────────
+  _generateCode: function() {
+    var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    var code = '';
+    for (var i = 0; i < 6; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return code;
+  },
+
+  // ── CREATE ROOM ───────────────────────────────────────────
+  createRoom: async function(opts) {
+    var user = auth.currentUser;
+    if (!user) throw new Error('Not signed in');
+
+    // Get lecturer name from Firestore
+    var lecturerName = user.displayName || 'Lecturer';
+    try {
+      var userSnap = await db.collection(Collections.USERS).doc(user.uid).get();
+      if (userSnap.exists) lecturerName = userSnap.data().fullName || lecturerName;
+    } catch(e) {}
+
+    var code = this._generateCode();
+
+    // Save to Firestore
+    var docRef = await db.collection(Collections.ROOMS).add({
+      code:         code,
+      courseCode:   opts.courseCode.toUpperCase().trim(),
+      courseTitle:  opts.courseTitle.trim(),
+      university:   opts.university,
+      faculty:      opts.faculty,
+      department:   opts.department,
+      lecturerId:   user.uid,
+      lecturerName: lecturerName,
+      status:       'idle',
+      studentCount: 0,
+      createdAt:    serverTimestamp(),
+      updatedAt:    serverTimestamp(),
+    });
+
+    // Mirror to Realtime DB for fast student discovery
+    await rtdb.ref(RTPaths.room(docRef.id)).set({
+      id:           docRef.id,
+      code:         code,
+      courseCode:   opts.courseCode.toUpperCase().trim(),
+      courseTitle:  opts.courseTitle.trim(),
+      university:   opts.university,
+      faculty:      opts.faculty,
+      department:   opts.department,
+      lecturerId:   user.uid,
+      lecturerName: lecturerName,
+      isLive:       false,
+      studentCount: 0,
+      createdAt:    rtdbTimestamp(),
+    });
+
+    // Index by code for fast lookup
+    await rtdb.ref('roomCodes/' + code).set(docRef.id);
+
+    return { id: docRef.id, code: code };
+  },
+
+  // ── LISTEN TO LECTURER'S ROOMS (real-time) ────────────────
+  listenLecturerRooms: function(uid, callback) {
+    return db.collection(Collections.ROOMS)
+      .where('lecturerId', '==', uid)
+      .orderBy('createdAt', 'desc')
+      .onSnapshot(function(snap) {
+        var rooms = snap.docs.map(function(d) {
+          return Object.assign({ id: d.id }, d.data());
+        });
+        callback(rooms);
+      }, function(err) {
+        console.error('Room listen error:', err);
+      });
+  },
+
+  // ── LISTEN TO LIVE ROOMS (student browse) ────────────────
+  listenLiveRooms: function(filters, callback) {
+    var query = db.collection(Collections.ROOMS).where('status', '==', 'live');
+    if (filters && filters.university) query = query.where('university', '==', filters.university);
+    return query.onSnapshot(function(snap) {
+      var rooms = snap.docs.map(function(d) {
+        return Object.assign({ id: d.id }, d.data());
+      });
+      callback(rooms);
+    }, function(err) {
+      console.warn('Live rooms listen error:', err);
+      callback([]);
+    });
+  },
+
+  // ── FIND ROOM BY CODE ─────────────────────────────────────
+  findRoomByCode: async function(code) {
+    var upperCode = code.toUpperCase().trim();
+    try {
+      var idSnap = await rtdb.ref('roomCodes/' + upperCode).get();
+      if (!idSnap.exists()) {
+        // Fallback: query Firestore directly
+        var snap = await db.collection(Collections.ROOMS)
+          .where('code', '==', upperCode).limit(1).get();
+        if (snap.empty) return null;
+        var doc = snap.docs[0];
+        return Object.assign({ id: doc.id }, doc.data());
+      }
+      var roomId  = idSnap.val();
+      var docSnap = await db.collection(Collections.ROOMS).doc(roomId).get();
+      if (!docSnap.exists) return null;
+      return Object.assign({ id: roomId }, docSnap.data());
+    } catch(e) {
+      console.error('findRoomByCode error:', e);
+      return null;
+    }
+  },
+
+  // ── START BROADCAST ───────────────────────────────────────
+  startBroadcast: async function(roomId) {
+    await db.collection(Collections.ROOMS).doc(roomId).update({
+      status:    'live',
+      startedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await rtdb.ref(RTPaths.room(roomId)).update({
+      isLive:    true,
+      startedAt: rtdbTimestamp(),
+    });
+  },
+
+  // ── STOP BROADCAST ────────────────────────────────────────
+  stopBroadcast: async function(roomId, stats) {
+    stats = stats || {};
+    await db.collection(Collections.ROOMS).doc(roomId).update({
+      status:    'ended',
+      endedAt:   serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      lastSession: {
+        peakStudents:    stats.peakStudents    || 0,
+        durationSeconds: stats.durationSeconds || 0,
+        avgAttendance:   stats.avgAttendance   || 0,
+      }
+    });
+    await rtdb.ref(RTPaths.room(roomId)).update({
+      isLive:  false,
+      endedAt: rtdbTimestamp(),
+    });
+  },
+
+  // ── DELETE ROOM ───────────────────────────────────────────
+  deleteRoom: async function(roomId) {
+    try {
+      var snap = await db.collection(Collections.ROOMS).doc(roomId).get();
+      var code = snap.exists ? snap.data().code : null;
+      await db.collection(Collections.ROOMS).doc(roomId).delete();
+      await rtdb.ref(RTPaths.room(roomId)).remove();
+      if (code) await rtdb.ref('roomCodes/' + code).remove();
+      Toast.success('Room deleted.');
+    } catch(e) {
+      Toast.error('Could not delete room.');
+      console.error(e);
+    }
+  },
+
+  confirmDeleteRoom: function(roomId, courseName) {
+    if (window.confirm('Delete "' + courseName + '"? This cannot be undone.')) {
+      this.deleteRoom(roomId);
+    }
+  },
+
+  // ── LISTEN STUDENT COUNT (live) ───────────────────────────
+  listenStudentCount: function(roomId, callback) {
+    return rtdb.ref(RTPaths.roomStudents(roomId)).on('value', function(snap) {
+      var count = snap.numChildren ? snap.numChildren() : 0;
+      callback(count);
+      // Keep Firestore in sync
+      db.collection(Collections.ROOMS).doc(roomId).update({
+        studentCount: count,
+        updatedAt:    serverTimestamp(),
+      }).catch(function(){});
+    });
+  },
+
+  // ── RENDER HELPERS ────────────────────────────────────────
+  renderActiveRoomCard: function(room) {
+    return '<div class="room-card" data-room-id="' + room.id + '">' +
+      '<div class="room-card-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>' +
+      '<div class="room-card-body">' +
+        '<div class="room-card-title">' + (room.courseCode || '') + '</div>' +
+        '<div class="room-card-subtitle">' + (room.courseTitle || '') + '</div>' +
+        '<div class="room-card-meta">' +
+          '<span class="room-code">' + (room.code || '') + '</span>' +
+          '<span class="room-card-meta-item"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg> ' + (room.studentCount || 0) + ' students</span>' +
+          (room.status === 'live' ? '<span class="badge badge-success" style="font-size:0.6875rem"><span class="dot dot-success" style="width:6px;height:6px"></span>LIVE</span>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="room-card-actions">' +
+        '<button class="btn btn-primary btn-sm" onclick="window.location.href=\'broadcaster.html?id=' + room.id + '\'">' +
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Start</button>' +
+        '<button class="btn btn-secondary btn-sm" onclick="RoomsModule.confirmDeleteRoom(\'' + room.id + '\', \'' + (room.courseCode || '') + '\')">Delete</button>' +
+      '</div>' +
+    '</div>';
+  },
+
+  renderPastRoomCard: function(room) {
+    var session = room.lastSession || {};
+    var dur = session.durationSeconds
+      ? Math.floor(session.durationSeconds / 3600) + 'h ' + Math.floor((session.durationSeconds % 3600) / 60) + 'm'
+      : '—';
+    return '<div class="room-card" data-room-id="' + room.id + '">' +
+      '<div class="room-card-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>' +
+      '<div class="room-card-body">' +
+        '<div class="room-card-title">' + (room.courseCode || '') + '</div>' +
+        '<div class="room-card-subtitle">' + (room.courseTitle || '') + '</div>' +
+        '<div class="room-card-meta"><span class="room-code">' + (room.code || '') + '</span></div>' +
+        '<div class="room-stats-grid">' +
+          '<div class="room-stat-item"><span class="room-stat-label">Duration</span><span class="room-stat-value">' + dur + '</span></div>' +
+          '<div class="room-stat-item"><span class="room-stat-label">Peak Students</span><span class="room-stat-value">' + (session.peakStudents || 0) + '</span></div>' +
+          '<div class="room-stat-item"><span class="room-stat-label">Avg Attendance</span><span class="room-stat-value">' + (session.avgAttendance || 0) + '%</span></div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  },
+
+  renderAvailableRoomCard: function(room) {
+    return '<div class="available-room-card">' +
+      '<div class="available-room-info">' +
+        '<div class="available-room-code-title">' + (room.courseCode || '') + '</div>' +
+        '<div class="available-room-name">' + (room.courseTitle || '') + '</div>' +
+        '<div class="available-room-meta">' + [room.university, room.faculty, room.department].filter(Boolean).join(' · ') + '</div>' +
+        '<div style="font-size:0.75rem;color:var(--text-muted);display:flex;align-items:center;gap:4px;margin-top:4px">' +
+          '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>' +
+          (room.studentCount || 0) + ' students online</div>' +
+      '</div>' +
+      '<div class="available-room-actions">' +
+        '<span class="room-code">' + (room.code || '') + '</span>' +
+        '<button class="btn btn-primary btn-sm" onclick="window.location.href=\'listening-room.html?id=' + room.id + '\'">Join</button>' +
+      '</div>' +
+    '</div>';
+  },
+};
+
+window.RoomsModule = RoomsModule;

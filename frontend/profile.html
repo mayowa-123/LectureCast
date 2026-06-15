@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Profile & Settings — LectureCast</title>
+  <link rel="stylesheet" href="main.css">
+  <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="live.css">
+  <link rel="stylesheet" href="responsive.css">
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+</head>
+<body>
+
+<div class="app-page">
+
+  <!-- ── App Bar ──────────────────────────────────────────── -->
+  <header class="app-bar">
+    <h1 class="app-bar-title">Profile &amp; Settings</h1>
+    <div class="app-bar-actions">
+      <button class="app-bar-btn" id="editProfileBtn" aria-label="Settings">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="page-content">
+
+    <!-- ── User Profile Card ──────────────────────────────── -->
+    <div class="profile-header-card">
+      <div class="profile-avatar-row">
+        <div style="position:relative">
+          <div class="avatar avatar-xl" id="profileAvatarInitials" style="background:var(--primary)">DR</div>
+          <button
+            id="changeAvatarBtn"
+            style="position:absolute; bottom:0; right:0; width:26px; height:26px; border-radius:50%; background:var(--primary); display:flex; align-items:center; justify-content:center; border:2px solid var(--bg)"
+            aria-label="Change photo"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+              <circle cx="12" cy="13" r="4"/>
+            </svg>
+          </button>
+        </div>
+        <div>
+          <div class="profile-name" id="profileName">Dr. Michael Anderson</div>
+          <div class="profile-email" id="profileEmail">m.anderson@stateuniv.edu</div>
+          <div class="profile-meta">
+            <span style="display:flex; align-items:center; gap:4px; font-size:0.75rem; color:var(--text-muted)">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></rect></svg>
+              Role:
+            </span>
+            <span class="badge badge-primary" id="profileRoleBadge">Lecturer</span>
+            <span style="font-size:0.75rem; color:var(--text-muted)" id="profileUniversity">State University</span>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-full" id="editProfileFullBtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+        </svg>
+        Edit Profile
+      </button>
+    </div>
+
+    <!-- ── Preferences ────────────────────────────────────── -->
+    <div class="settings-section">
+      <div class="settings-section-title">Preferences</div>
+
+      <div class="settings-row">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">Keep Screen Awake During Lectures</span>
+        <label class="toggle">
+          <input type="checkbox" id="toggleScreenAwake" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
+      <div class="settings-row">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">Enable Notifications</span>
+        <label class="toggle">
+          <input type="checkbox" id="toggleNotifications" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
+      <div class="settings-row">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"/>
+            <line x1="12" y1="1" x2="12" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="23"/>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+            <line x1="1" y1="12" x2="3" y2="12"/>
+            <line x1="21" y1="12" x2="23" y2="12"/>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">Dark Mode</span>
+        <label class="toggle">
+          <input type="checkbox" id="toggleDarkMode">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- ── Audio Settings ─────────────────────────────────── -->
+    <div class="settings-section">
+      <div class="settings-section-title">Audio Settings</div>
+
+      <div class="settings-row" style="flex-direction:column; align-items:flex-start; gap:10px">
+        <div style="display:flex; align-items:center; gap:10px; width:100%">
+          <div class="settings-row-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" y1="19" x2="12" y2="23"/>
+              <line x1="8" y1="23" x2="16" y2="23"/>
+            </svg>
+          </div>
+          <span class="settings-row-label" style="flex:1">Microphone Volume</span>
+          <span class="settings-row-value" id="micVolPct">70%</span>
+        </div>
+        <input type="range" class="volume-slider" id="micVolSlider" min="0" max="100" value="70" style="--vol:70%; width:100%">
+      </div>
+
+      <div class="settings-row" style="flex-direction:column; align-items:flex-start; gap:10px">
+        <div style="display:flex; align-items:center; gap:10px; width:100%">
+          <div class="settings-row-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            </svg>
+          </div>
+          <span class="settings-row-label" style="flex:1">Speaker Volume</span>
+          <span class="settings-row-value" id="spkVolPct">80%</span>
+        </div>
+        <input type="range" class="volume-slider" id="spkVolSlider" min="0" max="100" value="80" style="--vol:80%; width:100%">
+      </div>
+
+      <div class="settings-row">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10"/>
+            <line x1="12" y1="20" x2="12" y2="4"/>
+            <line x1="6" y1="20" x2="6" y2="14"/>
+          </svg>
+        </div>
+        <span class="settings-row-label" style="flex:1">Audio Quality</span>
+        <div class="seg-btns" id="audioQualityBtns">
+          <button class="seg-btn active" data-quality="high">High</button>
+          <button class="seg-btn" data-quality="normal">Normal</button>
+          <button class="seg-btn" data-quality="low">Low</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Privacy & Security ─────────────────────────────── -->
+    <div class="settings-section">
+      <div class="settings-section-title">Privacy &amp; Security</div>
+
+      <div class="settings-row" id="changePasswordRow" style="cursor:pointer">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">Change Password</span>
+        <svg class="settings-row-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="9 18 15 12 9 6"/>
+        </svg>
+      </div>
+
+      <div class="settings-row">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">Two-Factor Authentication</span>
+        <label class="toggle">
+          <input type="checkbox" id="toggle2FA" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
+      <div class="settings-row" style="cursor:pointer">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">Privacy Policy</span>
+        <svg class="settings-row-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+          <polyline points="15 3 21 3 21 9"/>
+          <line x1="10" y1="14" x2="21" y2="3"/>
+        </svg>
+      </div>
+
+      <div class="settings-row" style="cursor:pointer">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">Terms of Service</span>
+        <svg class="settings-row-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+          <polyline points="15 3 21 3 21 9"/>
+          <line x1="10" y1="14" x2="21" y2="3"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- ── About ───────────────────────────────────────────── -->
+    <div class="settings-section">
+      <div class="settings-section-title">About</div>
+
+      <div class="settings-row">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">App Version</span>
+        <span class="settings-row-value">1.2.3</span>
+      </div>
+
+      <div class="settings-row" style="cursor:pointer" id="rateAppRow">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">Rate App</span>
+        <svg class="settings-row-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="9 18 15 12 9 6"/>
+        </svg>
+      </div>
+
+      <div class="settings-row" style="cursor:pointer" id="sendFeedbackRow">
+        <div class="settings-row-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+        </div>
+        <span class="settings-row-label">Send Feedback</span>
+        <svg class="settings-row-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="9 18 15 12 9 6"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- ── Sign Out ────────────────────────────────────────── -->
+    <button class="btn btn-danger btn-full btn-lg mb-24" id="signOutBtn" style="border-radius:var(--radius-lg)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+        <polyline points="16 17 21 12 16 7"/>
+        <line x1="21" y1="12" x2="9" y2="12"/>
+      </svg>
+      Sign Out
+    </button>
+
+  </main>
+
+  <!-- ── Bottom Nav (lecturer) ─────────────────────────────── -->
+  <nav class="bottom-nav" id="bottomNav">
+    <!-- Populated by JS based on role -->
+  </nav>
+
+</div>
+
+<!-- ── Change Password Modal ────────────────────────────── -->
+<div class="modal-overlay hidden" id="changePwModal">
+  <div class="modal-sheet" style="max-height:unset">
+    <div class="modal-handle"></div>
+    <h3 class="modal-title">Change Password</h3>
+    <div class="flex flex-col gap-16">
+      <div class="form-group">
+        <label class="form-label" for="currentPw">Current Password</label>
+        <input type="password" id="currentPw" class="form-input" placeholder="Enter current password">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="newPw">New Password</label>
+        <input type="password" id="newPw" class="form-input" placeholder="Minimum 8 characters">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="confirmPw">Confirm New Password</label>
+        <input type="password" id="confirmPw" class="form-input" placeholder="Re-enter new password">
+      </div>
+      <div class="flex gap-12">
+        <button class="btn btn-secondary flex-1" id="cancelPwBtn">Cancel</button>
+        <button class="btn btn-primary flex-1" id="savePwBtn">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="universities.js"></script>
+  <script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="profile.js"></script>
+
+</body>
+</html>

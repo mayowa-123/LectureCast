@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Sign In — LectureCast</title>
+  <link rel="stylesheet" href="main.css">
+  <link rel="stylesheet" href="auth.css">
+  <link rel="stylesheet" href="responsive.css">
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+</head>
+<body>
+
+<div class="auth-page">
+
+  <!-- Header -->
+  <header class="auth-header">
+    <a href="index.html" class="auth-back-btn" aria-label="Back">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </a>
+    <span class="auth-header-title">Sign In</span>
+    <div style="width:36px"></div>
+  </header>
+
+  <!-- Body -->
+  <main class="auth-body">
+
+    <div class="auth-logo">
+      <div class="auth-logo-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="2"/>
+          <path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 7.76a6 6 0 0 0 0 8.49"/>
+        </svg>
+      </div>
+      <span class="auth-logo-text">LectureCast</span>
+    </div>
+
+    <h1 class="auth-heading">Welcome back</h1>
+    <p class="auth-subheading">Sign in to your account to continue</p>
+
+    <!-- Error alert -->
+    <div class="alert alert-error hidden mb-16" id="loginError" role="alert">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      <span id="loginErrorText">Invalid email or password.</span>
+    </div>
+
+    
+    <!-- ── DEMO MODE (remove once Firebase is configured) ── -->
+    <div style="background:#e8f4f8; border:1px solid #0a7ea4; border-radius:12px; padding:14px; margin-bottom:8px">
+      <p style="font-size:0.8125rem; font-weight:700; color:#0a7ea4; margin-bottom:10px; text-align:center">
+        🔍 Preview Mode — tap to enter as demo user
+      </p>
+      <div style="display:flex; gap:8px">
+        <button type="button" onclick="DemoMode.enterAsLecturer()" 
+          style="flex:1; padding:10px; background:#0a7ea4; color:#fff; border-radius:10px; font-weight:600; font-size:0.875rem; cursor:pointer">
+          👨‍🏫 Lecturer
+        </button>
+        <button type="button" onclick="DemoMode.enterAsStudent()"
+          style="flex:1; padding:10px; background:#22c55e; color:#fff; border-radius:10px; font-weight:600; font-size:0.875rem; cursor:pointer">
+          👨‍🎓 Student
+        </button>
+      </div>
+    </div>
+    <div class="divider-text">or sign in with email</div>
+
+<form class="auth-form" id="loginForm" novalidate>
+
+      <!-- Email -->
+      <div class="form-group">
+        <label class="form-label" for="loginEmail">Email address</label>
+        <div class="input-with-icon">
+          <span class="input-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+              <polyline points="22,6 12,13 2,6"/>
+            </svg>
+          </span>
+          <input
+            type="email"
+            id="loginEmail"
+            class="form-input"
+            placeholder="you@university.edu"
+            autocomplete="email"
+            required
+          >
+        </div>
+        <span class="form-error hidden" id="emailError">Please enter a valid email.</span>
+      </div>
+
+      <!-- Password -->
+      <div class="form-group">
+        <div style="display:flex; justify-content:space-between; align-items:center">
+          <label class="form-label" for="loginPassword">Password</label>
+          <a href="forgot-password.html" style="font-size:0.8125rem; font-weight:500">Forgot password?</a>
+        </div>
+        <div class="input-with-icon">
+          <span class="input-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+          </span>
+          <input
+            type="password"
+            id="loginPassword"
+            class="form-input"
+            placeholder="Enter your password"
+            autocomplete="current-password"
+            required
+          >
+          <button type="button" class="input-suffix" id="togglePassword" aria-label="Toggle password visibility">
+            <svg id="eyeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
+        <span class="form-error hidden" id="passwordError">Please enter your password.</span>
+      </div>
+
+      <!-- Submit -->
+      <button type="submit" class="btn btn-primary btn-full btn-lg" id="loginBtn">
+        Sign In
+      </button>
+
+    </form>
+
+    <div class="divider-text mt-24 mb-16">or</div>
+
+    <!-- Google SSO (optional enhancement) -->
+    <button class="btn btn-secondary btn-full" id="googleLoginBtn" style="gap:10px">
+      <svg width="18" height="18" viewBox="0 0 24 24">
+        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+      </svg>
+      Continue with Google
+    </button>
+
+    <p class="auth-footer mt-24">
+      Don't have an account? <a href="signup.html">Create one</a>
+    </p>
+
+  </main>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="auth.js"></script>
+</body>
+</html>

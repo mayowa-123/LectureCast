@@ -1,0 +1,189 @@
+/* ============================================================
+   LectureCast — responsive.css
+   Mobile-first breakpoints, tablet & desktop overrides
+   ============================================================ */
+
+/* ── Base is mobile (< 480px) ──────────────────────────────── */
+/* All base styles are already mobile-first in main/auth/dashboard/live css */
+
+/* ── Small screens (360px – 480px) ────────────────────────── */
+@media (max-width: 360px) {
+  .stat-grid-4         { grid-template-columns: repeat(2, 1fr); }
+  .attendance-overview { grid-template-columns: repeat(2, 1fr); }
+  .role-selector       { grid-template-columns: 1fr 1fr; }
+
+  .app-bar-logo-text   { display: none; }      /* Just icon on tiny screens */
+
+  .hero-stats          { gap: 10px; }
+  .hero-stat-value     { font-size: 1rem; }
+
+  .available-room-card { flex-direction: column; }
+  .available-room-actions { flex-direction: row; width: 100%; }
+  .available-room-actions .btn { flex: 1; }
+
+  .splash-title        { font-size: 1.875rem; }
+  .listening-circle-outer { width: 170px; height: 170px; }
+  .listening-circle-inner { width: 125px; height: 125px; }
+}
+
+/* ── Tablet (480px – 768px) ────────────────────────────────── */
+@media (min-width: 480px) {
+  .container { padding: 0 20px; }
+
+  .page-content { padding: 20px; }
+
+  .stat-grid-4 { grid-template-columns: repeat(4, 1fr); }
+
+  .attendance-overview { grid-template-columns: repeat(4, 1fr); }
+
+  .dashboard-hero { padding: 24px; }
+  .hero-name      { font-size: 1.5rem; }
+
+  .room-card-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .room-list-actions {
+    flex-direction: row;
+  }
+
+  /* Bigger listening circle */
+  .listening-circle-outer { width: 220px; height: 220px; }
+  .listening-circle-inner { width: 164px; height: 164px; }
+}
+
+/* ── Large tablet / small desktop (768px +) ────────────────── */
+@media (min-width: 768px) {
+  /* Center the app in a phone-like container */
+  body { background: var(--surface); }
+
+  .page-wrapper,
+  .app-page,
+  .auth-page,
+  .splash-page {
+    max-width: 480px;
+    margin: 0 auto;
+    min-height: 100vh;
+    box-shadow: 0 0 40px rgba(0,0,0,0.12);
+    position: relative;
+  }
+
+  .bottom-nav {
+    max-width: 480px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  #toast-container {
+    max-width: 440px;
+  }
+
+  .modal-overlay {
+    align-items: center;
+    justify-content: center;
+  }
+
+  .modal-sheet {
+    border-radius: var(--radius-lg);
+    max-width: 480px;
+    max-height: 80vh;
+  }
+
+  /* Splash page sits inside container */
+  .splash-page {
+    border-radius: 0;
+  }
+
+  /* On desktop, the background of the whole page is surface */
+  /* We add a wrapper div to be the "phone shell" */
+}
+
+/* ── Desktop (1024px +) ────────────────────────────────────── */
+@media (min-width: 1024px) {
+  /* App feels like a mobile app running in a desktop browser */
+  .app-page,
+  .auth-page {
+    min-height: 100vh;
+  }
+
+  /* Subtle frame effect */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: linear-gradient(135deg, #e8f4f8 0%, #f0f4f8 100%);
+    z-index: -1;
+  }
+}
+
+/* ── Reduced motion ────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .dot-live::before       { animation: none; }
+  .listening-ring         { animation: none; }
+  .listening-circle-inner::before { animation: none; }
+  .on-air-dot             { animation: none; }
+}
+
+/* ── Dark mode media query (respects OS pref if no manual override) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:          #151718;
+    --surface:     #1e2022;
+    --surface-2:   #2a2d2f;
+    --text:        #ecedee;
+    --text-muted:  #9ba1a6;
+    --border:      #2e3234;
+    --card-shadow: 0 1px 6px rgba(0,0,0,0.4);
+  }
+}
+
+/* ── Print ─────────────────────────────────────────────────── */
+@media print {
+  .bottom-nav,
+  .app-bar,
+  .notes-actions-bar,
+  .qa-ask-row,
+  .live-bar,
+  .on-air-bar { display: none; }
+
+  .app-page { padding-bottom: 0; }
+
+  .notes-editor-card,
+  .notes-content-area {
+    border: 1px solid #ccc;
+    box-shadow: none;
+  }
+}
+
+/* ── Focus styles (accessibility) ─────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+/* ── Scrollbar styling (desktop Webkit) ────────────────────── */
+@media (pointer: fine) {
+  ::-webkit-scrollbar       { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+}
+
+/* ── Safe area helpers (iOS notch / home bar) ──────────────── */
+.safe-top    { padding-top: env(safe-area-inset-top); }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }

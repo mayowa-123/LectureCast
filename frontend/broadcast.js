@@ -1,0 +1,257 @@
+/* ============================================================
+   LectureCast — broadcast.js
+   Lecturer live broadcast: WebRTC mic, Q&A, notes, stop
+   ============================================================ */
+
+var auth        = window.LectureCastFirebase.auth;
+var db          = window.LectureCastFirebase.db;
+var rtdb        = window.LectureCastFirebase.rtdb;
+var Collections = window.LectureCastFirebase.Collections;
+var RTPaths     = window.LectureCastFirebase.RTPaths;
+var serverTimestamp = window.LectureCastFirebase.serverTimestamp;
+var rtdbTimestamp   = window.LectureCastFirebase.rtdbTimestamp;
+
+var _currentUser = null;
+try { var _raw = sessionStorage.getItem('lc_demo_user'); if (_raw) _currentUser = JSON.parse(_raw); } catch(e) {}
+
+var BroadcastScreen = {
+  roomId:       null,
+  roomData:     null,
+  startTime:    null,
+  peakStudents: 0,
+  _listeners:   [],
+
+  init: async function() {
+    // Get room ID from URL
+    var params = new URLSearchParams(window.location.search);
+    this.roomId = params.get('id');
+    if (!this.roomId) { window.location.href = 'lecturer-dashboard.html'; return; }
+
+    await this._loadRoom();
+    await this._startBroadcast();
+    this._listenStudents();
+    this._listenQuestions();
+    this._bindUI();
+    initTabs('broadcastTabs');
+  },
+
+  _loadRoom: async function() {
+    try {
+      var snap = await db.collection(Collections.ROOMS).doc(this.roomId).get();
+      if (!snap.exists) { window.location.href = 'lecturer-dashboard.html'; return; }
+      this.roomData = snap.data();
+
+      var codeEl = document.getElementById('barCourseCode');
+      var nameEl = document.getElementById('barCourseName');
+      if (codeEl) codeEl.textContent = this.roomData.courseCode  || '';
+      if (nameEl) nameEl.textContent = this.roomData.courseTitle || '';
+      document.title = (this.roomData.courseCode || '') + ' — Broadcasting';
+    } catch(e) {
+      console.error('Load room failed:', e);
+      window.location.href = 'lecturer-dashboard.html';
+    }
+  },
+
+  _startBroadcast: async function() {
+    try {
+      await Broadcaster.start(this.roomId);
+      await RoomsModule.startBroadcast(this.roomId);
+      this.startTime = Date.now();
+      Toast.success('Broadcasting started! Students can now join.');
+    } catch(err) {
+      Toast.error(err.message || 'Could not start broadcast. Check microphone permission.');
+    }
+  },
+
+  _listenStudents: function() {
+    var self = this;
+    var ref  = rtdb.ref(RTPaths.roomStudents(this.roomId));
+    ref.on('value', function(snap) {
+      var count = snap.numChildren ? snap.numChildren() : 0;
+      var countEl   = document.getElementById('studentCount');
+      var confirmEl = document.getElementById('confirmStudentCount');
+      if (countEl)   countEl.textContent   = count;
+      if (confirmEl) confirmEl.textContent = count;
+      if (count > self.peakStudents) self.peakStudents = count;
+    });
+    this._listeners.push({ ref: ref, event: 'value' });
+  },
+
+  _listenQuestions: function() {
+    var self    = this;
+    var ref     = rtdb.ref(RTPaths.roomQuestions(this.roomId));
+    var isFirst = true;
+
+    ref.on('value', function(snap) {
+      if (isFirst) { isFirst = false; }
+
+      var questions = [];
+      snap.forEach(function(child) {
+        questions.push(Object.assign({ id: child.key }, child.val()));
+      });
+      questions.sort(function(a, b) { return (b.timestamp || 0) - (a.timestamp || 0); });
+      self._renderQuestions(questions);
+
+      var unanswered = questions.filter(function(q) { return !q.answered; }).length;
+      var badge = document.getElementById('qBadge');
+      if (badge) {
+        badge.textContent = unanswered;
+        badge.classList.toggle('hidden', unanswered === 0);
+      }
+    });
+    this._listeners.push({ ref: ref, event: 'value' });
+  },
+
+  _renderQuestions: function(questions) {
+    var container = document.getElementById('questionsList');
+    var empty     = document.getElementById('questionsEmpty');
+    if (!container) return;
+
+    if (!questions.length) {
+      if (empty) empty.classList.remove('hidden');
+      return;
+    }
+    if (empty) empty.classList.add('hidden');
+
+    container.innerHTML = questions.map(function(q) {
+      var initials = (q.studentName || 'ST').split(' ').map(function(w){return w[0]||'';}).slice(0,2).join('').toUpperCase();
+      var colors   = ['#3b82f6','#8b5cf6','#f97316','#ef4444','#22c55e','#06b6d4','#f59e0b','#ec4899'];
+      var color    = colors[Math.abs(q.studentName ? q.studentName.charCodeAt(0) : 0) % colors.length];
+      var timeAgo  = q.timestamp ? Math.round((Date.now() - q.timestamp) / 60000) + 'm ago' : '';
+
+      return '<div class="lecturer-q-card" id="q_' + q.id + '">' +
+        '<div class="lecturer-q-header">' +
+          '<div class="avatar" style="background:' + color + ';width:36px;height:36px;font-size:0.8125rem">' + initials + '</div>' +
+          '<span class="lecturer-q-name">' + (q.studentName || 'Student') + '</span>' +
+          '<span class="lecturer-q-time">' + timeAgo + '</span>' +
+          (q.answered ? '<span class="badge badge-success">Answered</span>' : '') +
+        '</div>' +
+        '<p class="lecturer-q-text">' + (q.text || '') + '</p>' +
+        '<div class="lecturer-q-actions">' +
+          '<button class="btn btn-primary btn-sm" onclick="BroadcastScreen.answerQuestion(\'' + q.id + '\',\'' + (q.studentName||'').replace(/'/g,"\\'") + '\')">' +
+            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Answer</button>' +
+          '<button class="btn btn-success btn-sm" onclick="BroadcastScreen.markAnswered(\'' + q.id + '\')" ' + (q.answered ? 'disabled' : '') + '>' +
+            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Mark Answered</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  },
+
+  answerQuestion: function(qId, studentName) {
+    var text = window.prompt('Your answer to ' + (studentName || 'student') + '\'s question:');
+    if (!text || !text.trim()) return;
+    rtdb.ref(RTPaths.roomQuestions(this.roomId) + '/' + qId).update({
+      answered:       true,
+      lecturerAnswer: text.trim(),
+      answeredAt:     firebase.database.ServerValue.TIMESTAMP,
+    });
+    Toast.success('Answer sent to students.');
+  },
+
+  markAnswered: function(qId) {
+    rtdb.ref(RTPaths.roomQuestions(this.roomId) + '/' + qId).update({ answered: true });
+    Toast.success('Marked as answered.');
+  },
+
+  _bindUI: function() {
+    var self = this;
+
+    // Notes textarea auto-resize
+    var textarea = document.getElementById('notesTextarea');
+    if (textarea) {
+      textarea.addEventListener('input', function() {
+        textarea.style.height = 'auto';
+        textarea.style.height = Math.min(textarea.scrollHeight, 120) + 'px';
+      });
+    }
+
+    // Update notes
+    var notesBtn = document.getElementById('updateNotesBtn');
+    if (notesBtn) notesBtn.addEventListener('click', function() { self._updateNotes(); });
+
+    // Stop broadcast buttons
+    ['stopBroadcastTopBtn','stopBroadcastBtn'].forEach(function(id) {
+      var btn = document.getElementById(id);
+      if (btn) btn.addEventListener('click', function() { Modal.open('confirmStopModal'); });
+    });
+    var cancelBtn = document.getElementById('cancelStopBtn');
+    if (cancelBtn) cancelBtn.addEventListener('click', function() { Modal.close('confirmStopModal'); });
+
+    var confirmBtn = document.getElementById('confirmStopBtn');
+    if (confirmBtn) confirmBtn.addEventListener('click', function() { self._stopBroadcast(); });
+
+    Modal.closeOnOverlay('confirmStopModal');
+
+    var backBtn = document.getElementById('backBtn');
+    if (backBtn) backBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      Modal.open('confirmStopModal');
+    });
+  },
+
+  _updateNotes: async function() {
+    var textarea = document.getElementById('notesTextarea');
+    var text = textarea ? textarea.value.trim() : '';
+    if (!text) { Toast.error('Notes cannot be empty.'); return; }
+
+    var btn = document.getElementById('updateNotesBtn');
+    setLoading(btn, true);
+    try {
+      await rtdb.ref(RTPaths.roomNotes(this.roomId)).set({
+        content:   text,
+        updatedAt: firebase.database.ServerValue.TIMESTAMP,
+      });
+      Toast.success('Notes updated for all students.');
+    } catch(e) {
+      Toast.error('Could not update notes.');
+    } finally {
+      setLoading(btn, false);
+    }
+  },
+
+  _stopBroadcast: async function() {
+    Modal.close('confirmStopModal');
+    var duration = Math.round((Date.now() - (this.startTime || Date.now())) / 1000);
+    try {
+      await Broadcaster.stop();
+      await RoomsModule.stopBroadcast(this.roomId, {
+        peakStudents:    this.peakStudents,
+        durationSeconds: duration,
+        avgAttendance:   0,
+      });
+      await this._saveAnalytics(duration);
+      Toast.success('Broadcast ended.');
+      setTimeout(function() { window.location.href = 'lecturer-dashboard.html'; }, 800);
+    } catch(err) {
+      Toast.error('Error ending broadcast: ' + (err.message || 'unknown'));
+    }
+  },
+
+  _saveAnalytics: async function(durationSeconds) {
+    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    if (!uid || !this.roomData) return;
+    try {
+      await db.collection(Collections.ANALYTICS).add({
+        lecturerId:      uid,
+        roomId:          this.roomId,
+        courseCode:      this.roomData.courseCode,
+        courseTitle:     this.roomData.courseTitle,
+        university:      this.roomData.university,
+        faculty:         this.roomData.faculty,
+        department:      this.roomData.department,
+        peakStudents:    this.peakStudents,
+        durationSeconds: durationSeconds,
+        date:            serverTimestamp(),
+      });
+    } catch(e) { console.warn('Analytics save failed:', e); }
+  },
+
+  destroy: function() {
+    this._listeners.forEach(function(l) { l.ref.off(l.event); });
+    this._listeners = [];
+  },
+};
+
+document.addEventListener('DOMContentLoaded', function() { BroadcastScreen.init(); });
+window.addEventListener('beforeunload', function() { BroadcastScreen.destroy(); });
+window.BroadcastScreen = BroadcastScreen;
