@@ -49,11 +49,25 @@ var ListeningScreen = {
     }
 
     this._updateUI();
-    await this._joinRoom();
     this._listenStudentCount();
     this._listenRoomStatus();
     this._bindUI();
     await this._recordAttendance();
+
+    // Show join button initially
+    var startBtn = document.getElementById('startListeningBtn');
+    if (startBtn) {
+        startBtn.classList.remove('hidden');
+        startBtn.addEventListener('click', async () => {
+            setLoading(startBtn, true);
+            await this._joinRoom();
+            startBtn.classList.add('hidden');
+            setLoading(startBtn, false);
+        });
+    } else {
+        // Fallback if button missing
+        await this._joinRoom();
+    }
   },
 
   _updateUI: function() {
@@ -81,8 +95,9 @@ var ListeningScreen = {
     if (!uid) { Toast.error('Please sign in first.'); return; }
     try {
       await Listener.join(this.roomId, uid);
-      Toast.success('Joined! Audio will start playing.');
+      Toast.success('Connected! Audio will start playing.');
     } catch(err) {
+      console.error('Join error:', err);
       Toast.error('Could not connect: ' + (err.message || 'Check your connection.'));
     }
   },

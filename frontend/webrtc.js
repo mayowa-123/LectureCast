@@ -14,6 +14,9 @@ const ICE_SERVERS = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' },
     // Add TURN servers for production:
     // { urls: 'turn:YOUR_TURN_SERVER', username: '...', credential: '...' }
   ],
@@ -35,7 +38,7 @@ const Broadcaster = {
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
-          sampleRate:       44100,
+          autoGainControl:  true,
         },
         video: false,
       });
@@ -53,10 +56,14 @@ const Broadcaster = {
 
     // Listen for new students joining and initiate offers
     const studentsRef = rtdb.ref(RTPaths.roomStudents(roomId));
+    // Clear old students to ensure fresh connections
+    await studentsRef.remove();
+
     this._unsubStudents = studentsRef.on('child_added', async (snap) => {
       const studentUid  = snap.key;
       const studentData = snap.val();
       if (!studentData || studentData.role !== 'student') return;
+      console.log('[Broadcaster] Student joined:', studentUid);
       await this._connectToStudent(studentUid);
     });
 
@@ -68,67 +75,119 @@ const Broadcaster = {
   },
 
   async _connectToStudent(studentUid) {
-    if (this.peers[studentUid]) return; // already connected
+    // If already connecting/connected, close old one
+    if (this.peers[studentUid]) {
+      this._removePeer(studentUid);
+    }
 
     const pc = new RTCPeerConnection(ICE_SERVERS);
     this.peers[studentUid] = pc;
+
+    // Buffer for ICE candidates received before remote description is set
+    const iceBuffer = [];
 
     // Add local audio tracks
     this.localStream.getTracks().forEach(track => {
       pc.addTrack(track, this.localStream);
     });
 
+    // Paths for signaling
+    const roomPath = RTPaths.room(this.roomId);
+    const offerPath = `${roomPath}/offer_to_${studentUid}`;
+    const answerPath = `${roomPath}/answer_from_${studentUid}`;
+    const myIcePath = `${roomPath}/ice_broadcaster_to_${studentUid}`;
+    const studentIcePath = `${roomPath}/ice_${studentUid}_to_broadcaster`;
+
+    // 1. Clear old signaling data for this student
+    await Promise.all([
+      rtdb.ref(offerPath).remove(),
+      rtdb.ref(answerPath).remove(),
+      rtdb.ref(myIcePath).remove(),
+      rtdb.ref(studentIcePath).remove(),
+    ]);
+
     // ICE candidates → RTDB
-    const icePath = `${RTPaths.room(this.roomId)}/ice_broadcaster_to_${studentUid}`;
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) {
-        rtdb.ref(icePath).push(candidate.toJSON());
+        rtdb.ref(myIcePath).push(candidate.toJSON());
       }
     };
 
     // Handle connection state
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+      console.log(`[Broadcaster] PC state for ${studentUid}:`, pc.connectionState);
+      if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
         this._removePeer(studentUid);
       }
     };
 
-    // Create offer
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-
-    // Send offer to student via RTDB
-    const offerPath = `${RTPaths.room(this.roomId)}/offer_to_${studentUid}`;
-    await rtdb.ref(offerPath).set({
-      type: offer.type,
-      sdp:  offer.sdp,
-    });
-
     // Listen for student's answer
-    const answerPath = `${RTPaths.room(this.roomId)}/answer_from_${studentUid}`;
+    rtdb.ref(answerPath).off(); // Remove old listeners
     rtdb.ref(answerPath).on('value', async (snap) => {
       const answer = snap.val();
       if (answer && !pc.remoteDescription) {
-        await pc.setRemoteDescription(new RTCSessionDescription(answer));
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(answer));
+          console.log(`[Broadcaster] Remote desc set for ${studentUid}`);
+          // Process buffered ICE candidates
+          while (iceBuffer.length > 0) {
+            const cand = iceBuffer.shift();
+            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(e => console.warn('Buffered ICE error:', e));
+          }
+        } catch (err) {
+          console.error('[Broadcaster] Error setting remote desc:', err);
+        }
       }
     });
 
     // Listen for student's ICE candidates
-    const studentIcePath = `${RTPaths.room(this.roomId)}/ice_${studentUid}_to_broadcaster`;
+    rtdb.ref(studentIcePath).off();
     rtdb.ref(studentIcePath).on('child_added', async (snap) => {
       const candidate = snap.val();
-      if (candidate) {
-        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      if (!candidate) return;
+      
+      if (pc.remoteDescription) {
+        pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => console.warn('ICE error:', e));
+      } else {
+        iceBuffer.push(candidate);
       }
     });
+
+    // Create offer
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      
+      // Send offer to student via RTDB
+      await rtdb.ref(offerPath).set({
+        type: offer.type,
+        sdp:  offer.sdp,
+      });
+      console.log(`[Broadcaster] Offer sent to ${studentUid}`);
+    } catch (err) {
+      console.error('[Broadcaster] Offer creation failed:', err);
+    }
   },
 
   _removePeer(uid) {
     const pc = this.peers[uid];
-    if (pc) { pc.close(); delete this.peers[uid]; }
+    if (pc) { 
+      pc.close(); 
+      delete this.peers[uid]; 
+    }
+    // Cleanup listeners
+    const roomPath = RTPaths.room(this.roomId);
+    rtdb.ref(`${roomPath}/answer_from_${uid}`).off();
+    rtdb.ref(`${roomPath}/ice_${uid}_to_broadcaster`).off();
   },
 
   async stop() {
+    // Unsubscribe from student listener first
+    if (this._unsubStudents) {
+      rtdb.ref(RTPaths.roomStudents(this.roomId)).off('child_added');
+      this._unsubStudents = null;
+    }
+
     // Close all peer connections
     Object.keys(this.peers).forEach(uid => this._removePeer(uid));
 
@@ -136,12 +195,6 @@ const Broadcaster = {
     if (this.localStream) {
       this.localStream.getTracks().forEach(t => t.stop());
       this.localStream = null;
-    }
-
-    // Unsubscribe from student listener
-    if (this._unsubStudents) {
-      rtdb.ref(RTPaths.roomStudents(this.roomId)).off('child_added', this._unsubStudents);
-      this._unsubStudents = null;
     }
 
     // Mark room as ended
@@ -175,8 +228,12 @@ const Listener = {
   async join(roomId, studentUid) {
     this.roomId = roomId;
 
+    if (this.pc) this.leave();
+
     const pc = new RTCPeerConnection(ICE_SERVERS);
     this.pc   = pc;
+
+    const iceBuffer = [];
 
     // Register presence in RTDB
     this._presenceRef = rtdb.ref(RTPaths.studentPresence(roomId, studentUid));
@@ -192,12 +249,22 @@ const Listener = {
 
     // Handle incoming audio tracks
     pc.ontrack = (event) => {
+      console.log('[Listener] ontrack event received');
       const [stream] = event.streams;
       if (!this.remoteAudio) {
         this.remoteAudio = new Audio();
         this.remoteAudio.autoplay = true;
+        this.remoteAudio.style.display = 'none';
+        document.body.appendChild(this.remoteAudio);
       }
       this.remoteAudio.srcObject = stream;
+      
+      // Attempt to play (handles autoplay restrictions)
+      this.remoteAudio.play().catch(err => {
+        console.warn('[Listener] Autoplay blocked, waiting for user interaction:', err);
+        // We'll resume AudioContext later on user interaction
+      });
+
       AudioAnalyser.start(stream);
       console.log('[Listener] Receiving audio stream');
     };
@@ -213,13 +280,13 @@ const Listener = {
       console.log('[Listener] Connection state:', pc.connectionState);
       const statusEl = document.getElementById('connectionStatus');
       const qualEl   = document.getElementById('connectionQuality');
-      const dotEl    = document.getElementById('connectionDot');
-
+      
       const stateMap = {
         connected:    { text: 'Connected',     quality: 'Excellent', cls: 'quality-excellent' },
         connecting:   { text: 'Connecting…',   quality: 'Connecting', cls: '' },
-        disconnected: { text: 'Reconnecting…', quality: 'Poor',      cls: 'quality-poor' },
+        disconnected: { text: 'Disconnected', quality: 'Poor',      cls: 'quality-poor' },
         failed:       { text: 'Failed',         quality: 'Failed',    cls: 'quality-poor' },
+        closed:       { text: 'Closed',         quality: 'Ended',     cls: '' },
       };
 
       const s = stateMap[pc.connectionState] || { text: pc.connectionState, quality: '', cls: '' };
@@ -229,24 +296,44 @@ const Listener = {
 
     // Wait for offer from broadcaster
     const offerPath = `${RTPaths.room(roomId)}/offer_to_${studentUid}`;
+    rtdb.ref(offerPath).off();
     rtdb.ref(offerPath).on('value', async (snap) => {
       const offer = snap.val();
       if (!offer || pc.remoteDescription) return;
 
-      await pc.setRemoteDescription(new RTCSessionDescription(offer));
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
+      console.log('[Listener] Offer received');
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
 
-      // Send answer back
-      const answerPath = `${RTPaths.room(roomId)}/answer_from_${studentUid}`;
-      await rtdb.ref(answerPath).set({ type: answer.type, sdp: answer.sdp });
+        // Send answer back
+        const answerPath = `${RTPaths.room(roomId)}/answer_from_${studentUid}`;
+        await rtdb.ref(answerPath).set({ type: answer.type, sdp: answer.sdp });
+        console.log('[Listener] Answer sent');
+
+        // Process buffered ICE candidates
+        while (iceBuffer.length > 0) {
+          const cand = iceBuffer.shift();
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(e => console.warn('Buffered ICE error:', e));
+        }
+      } catch (err) {
+        console.error('[Listener] Signaling error:', err);
+      }
     });
 
     // Listen for broadcaster's ICE candidates
     const bcIcePath = `${RTPaths.room(roomId)}/ice_broadcaster_to_${studentUid}`;
+    rtdb.ref(bcIcePath).off();
     rtdb.ref(bcIcePath).on('child_added', async (snap) => {
       const candidate = snap.val();
-      if (candidate) await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      if (!candidate) return;
+      
+      if (pc.remoteDescription) {
+        pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => console.warn('ICE error:', e));
+      } else {
+        iceBuffer.push(candidate);
+      }
     });
 
     // Start latency ping
@@ -261,15 +348,36 @@ const Listener = {
   },
 
   async leave() {
-    if (this._presenceRef) await this._presenceRef.remove();
-    if (this.pc) { this.pc.close(); this.pc = null; }
-    if (this.remoteAudio) { this.remoteAudio.srcObject = null; this.remoteAudio = null; }
+    if (this._presenceRef) {
+      await this._presenceRef.remove();
+      this._presenceRef = null;
+    }
+    if (this.pc) { 
+      this.pc.close(); 
+      this.pc = null; 
+    }
+    if (this.remoteAudio) { 
+      this.remoteAudio.srcObject = null; 
+      if (this.remoteAudio.parentNode) this.remoteAudio.parentNode.removeChild(this.remoteAudio);
+      this.remoteAudio = null; 
+    }
     if (this._latencyInterval) clearInterval(this._latencyInterval);
+    
+    // Cleanup listeners
+    if (this.roomId) {
+      const uid = window.AuthState ? window.AuthState.userProfile?.uid : null;
+      if (uid) {
+        rtdb.ref(`${RTPaths.room(this.roomId)}/offer_to_${uid}`).off();
+        rtdb.ref(`${RTPaths.room(this.roomId)}/ice_broadcaster_to_${uid}`).off();
+      }
+    }
+
     AudioAnalyser.stop();
     console.log('[Listener] Left room');
   },
 
   _startLatencyCheck() {
+    if (this._latencyInterval) clearInterval(this._latencyInterval);
     this._latencyInterval = setInterval(() => {
       if (!this.pc) return;
       this.pc.getStats().then(stats => {
@@ -302,14 +410,32 @@ const AudioAnalyser = {
   animFrame:   null,
   SEGMENTS:    20,
 
-  start(stream) {
+  async start(stream) {
     try {
+      if (this.ctx) this.stop();
+      
       this.ctx      = new (window.AudioContext || window.webkitAudioContext)();
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize     = 256;
       this.analyser.smoothingTimeConstant = 0.8;
       this.source   = this.ctx.createMediaStreamSource(stream);
       this.source.connect(this.analyser);
+      
+      // If suspended (autoplay policy), it will need a resume call on user gesture
+      if (this.ctx.state === 'suspended') {
+        console.log('[AudioAnalyser] AudioContext suspended, waiting for interaction');
+        const resume = () => {
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+            console.log('[AudioAnalyser] AudioContext resumed');
+          }
+          window.removeEventListener('click', resume);
+          window.removeEventListener('touchstart', resume);
+        };
+        window.addEventListener('click', resume);
+        window.addEventListener('touchstart', resume);
+      }
+
       this._render();
     } catch (e) {
       console.warn('AudioAnalyser unavailable:', e);
@@ -332,6 +458,7 @@ const AudioAnalyser = {
 
       // Build bar HTML if empty
       if (!bars.children.length) {
+        bars.innerHTML = '';
         for (let i = 0; i < this.SEGMENTS; i++) {
           const div = document.createElement('div');
           div.className = 'audio-bar-segment';
