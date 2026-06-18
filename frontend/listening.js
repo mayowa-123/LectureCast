@@ -21,6 +21,11 @@ var ListeningScreen = {
   _attendanceId: null,
 
   init: async function() {
+    if (typeof RoomsModule === 'undefined') {
+      Toast.error('RoomsModule not loaded. Please refresh the page.');
+      window.location.href = 'student-dashboard.html';
+      return;
+    }
     var params = new URLSearchParams(window.location.search);
     this.roomId = params.get('id') || params.get('code');
     if (!this.roomId) { window.location.href = 'student-dashboard.html'; return; }

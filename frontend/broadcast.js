@@ -54,6 +54,9 @@ var BroadcastScreen = {
 
   _startBroadcast: async function() {
     try {
+      if (typeof RoomsModule === 'undefined') {
+        throw new Error('RoomsModule not loaded. Please refresh the page.');
+      }
       await Broadcaster.start(this.roomId);
       await RoomsModule.startBroadcast(this.roomId);
       this.startTime = Date.now();
