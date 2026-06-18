@@ -30,7 +30,6 @@ var ListeningScreen = {
     this.roomId = params.get('id') || params.get('code');
     if (!this.roomId) { window.location.href = 'student-dashboard.html'; return; }
 
-    // If 6-char code, resolve to room
     if (this.roomId.length === 6) {
       var room = await RoomsModule.findRoomByCode(this.roomId);
       if (!room) { Toast.error('Room not found.'); window.location.href = 'student-dashboard.html'; return; }
@@ -54,18 +53,22 @@ var ListeningScreen = {
     this._bindUI();
     await this._recordAttendance();
 
-    // Show join button initially
+    // UI logic for joining
     var startBtn = document.getElementById('startListeningBtn');
     if (startBtn) {
         startBtn.classList.remove('hidden');
         startBtn.addEventListener('click', async () => {
             setLoading(startBtn, true);
+            // Resume audio context on user gesture
+            if (window.AudioContext || window.webkitAudioContext) {
+                const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (tempCtx.state === 'suspended') await tempCtx.resume();
+            }
             await this._joinRoom();
             startBtn.classList.add('hidden');
             setLoading(startBtn, false);
         });
     } else {
-        // Fallback if button missing
         await this._joinRoom();
     }
   },
@@ -80,7 +83,6 @@ var ListeningScreen = {
     s('roomCodeDisplay',       r.code || '');
     document.title = (r.courseCode || '') + ' — Listening';
 
-    // Store for Q&A and Notes pages
     sessionStorage.setItem('lc_active_room', JSON.stringify({
       id:          this.roomId,
       code:        r.code,
@@ -121,7 +123,6 @@ var ListeningScreen = {
       if (isLive === false) {
         if (circle) circle.classList.add('paused');
         if (label)  label.textContent = 'ENDED';
-        Toast.info('The lecturer has ended this broadcast.');
       } else {
         if (circle) circle.classList.remove('paused');
         if (label)  label.textContent = 'LISTENING';
