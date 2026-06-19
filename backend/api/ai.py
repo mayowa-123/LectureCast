@@ -75,7 +75,7 @@ def summarize_lecture():
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Error: {str(e)}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Failed to summarize lecture. Please try again.'}), 500
 
 @ai_bp.route('/ask-question', methods=['POST'])
 @require_auth
@@ -83,6 +83,8 @@ def ask_question():
     """Answer student question"""
     try:
         data = request.get_json()
+        if data is None:
+            raise ValidationError('Request body must be valid JSON')
         
         question = data.get('question', '').strip()
         lecture_id = data.get('lecture_id', '').strip()
@@ -90,10 +92,17 @@ def ask_question():
         previous_answers = data.get('previous_answers', [])
         
         validate_question(question)
-        if not lecture_id or not lecture_transcript:
-            raise ValidationError('lecture_id and lecture_transcript are required')
+        if not lecture_id:
+            raise ValidationError('lecture_id is required')
         
-        lecture_context = context_service.get_full_context(lecture_id)
+        # If no transcript provided, try to get from stored context
+        if not lecture_transcript:
+            lecture_context = context_service.get_full_context(lecture_id)
+            lecture_transcript = lecture_context.get('transcript', '') if lecture_context else ''
+            if not lecture_transcript:
+                raise ValidationError('No transcript available for this lecture. Please provide lecture_transcript or ensure transcript was captured during the lecture.')
+        else:
+            lecture_context = context_service.get_full_context(lecture_id)
         
         response = groq_service.answer_question(
             question=question,
@@ -115,7 +124,7 @@ def ask_question():
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Error: {str(e)}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Failed to answer question. Please try again.'}), 500
 
 @ai_bp.route('/generate-notes', methods=['POST'])
 @require_auth
@@ -153,7 +162,7 @@ def generate_notes():
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Error: {str(e)}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Failed to generate notes. Please try again.'}), 500
 
 @ai_bp.route('/transcript-chunk', methods=['POST'])
 @require_auth
@@ -176,6 +185,8 @@ def store_transcript_chunk():
             'message': 'Transcript chunk stored'
         }), 200
         
+    except ValidationError as e:
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Error: {str(e)}")
         return jsonify({'error': 'Failed to store transcript chunk'}), 500
