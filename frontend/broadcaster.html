@@ -342,7 +342,10 @@
       
       showAiLoading('AI is thinking...');
       aiAssistant.askQuestion(question).then(answer => {
-        showAiResult('AI Answer', `<p>${answer.answer}</p>`, answer.answer);
+        // answer is already the response object with 'answer', 'confidence', 'sources' fields
+        const answerText = answer.answer || 'No answer available';
+        const html = `<p>${answerText}</p>` + (answer.sources ? `<p><strong>Sources:</strong> ${answer.sources.join(', ')}</p>` : '');
+        showAiResult('AI Answer', html, answerText);
       }).catch(err => {
         Toast.error(err.message);
       }).finally(() => {
