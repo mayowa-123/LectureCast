@@ -19,6 +19,7 @@ var ListeningScreen = {
   roomData:  null,
   _listeners: [],
   _attendanceId: null,
+  _isConnected: false,
 
   init: async function() {
     if (typeof RoomsModule === 'undefined') {
@@ -53,22 +54,38 @@ var ListeningScreen = {
     this._bindUI();
     await this._recordAttendance();
 
-    // UI logic for joining
+    // Mobile-friendly joining logic
     var startBtn = document.getElementById('startListeningBtn');
     if (startBtn) {
+        // Always show the button first to ensure user gesture
         startBtn.classList.remove('hidden');
         startBtn.addEventListener('click', async () => {
+            if (this._isConnected) return;
+            
             setLoading(startBtn, true);
-            // Resume audio context on user gesture
-            if (window.AudioContext || window.webkitAudioContext) {
-                const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
-                if (tempCtx.state === 'suspended') await tempCtx.resume();
+            try {
+                // 1. Resume AudioContext (crucial for mobile)
+                if (window.AudioContext || window.webkitAudioContext) {
+                    const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    if (tempCtx.state === 'suspended') await tempCtx.resume();
+                }
+                
+                // 2. Join the WebRTC room
+                await this._joinRoom();
+                
+                // 3. Update UI
+                this._isConnected = true;
+                startBtn.classList.add('hidden');
+                Toast.success('Audio connection established!');
+            } catch (err) {
+                console.error('[ListeningScreen] Start failed:', err);
+                Toast.error('Failed to start audio. Please try again.');
+            } finally {
+                setLoading(startBtn, false);
             }
-            await this._joinRoom();
-            startBtn.classList.add('hidden');
-            setLoading(startBtn, false);
         });
     } else {
+        // Fallback if button is missing (shouldn't happen with new HTML)
         await this._joinRoom();
     }
   },
@@ -97,10 +114,9 @@ var ListeningScreen = {
     if (!uid) { Toast.error('Please sign in first.'); return; }
     try {
       await Listener.join(this.roomId, uid);
-      Toast.success('Connected! Audio will start playing.');
     } catch(err) {
       console.error('Join error:', err);
-      Toast.error('Could not connect: ' + (err.message || 'Check your connection.'));
+      throw err;
     }
   },
 

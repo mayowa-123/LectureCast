@@ -116,8 +116,11 @@ const Broadcaster = {
     // Listen for answer
     rtdb.ref(answerPath).on('value', async (snap) => {
       const answer = snap.val();
-      if (answer && pc.signalingState === 'have-local-offer') {
+      if (answer && (pc.signalingState === 'have-local-offer' || pc.signalingState === 'stable')) {
         try {
+          // If we're already stable, we might have already set the answer or it's a redundant update
+          if (pc.signalingState === 'stable') return;
+          
           await pc.setRemoteDescription(new RTCSessionDescription(answer));
           console.log(`[Broadcaster] Remote desc set for ${studentUid}`);
           while (iceBuffer.length > 0) {
@@ -134,7 +137,7 @@ const Broadcaster = {
     rtdb.ref(studentIcePath).on('child_added', async (snap) => {
       const candidate = snap.val();
       if (!candidate) return;
-      if (pc.remoteDescription) {
+      if (pc.remoteDescription && pc.remoteDescription.type) {
         pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => {});
       } else {
         iceBuffer.push(candidate);
@@ -193,6 +196,7 @@ const Listener = {
   remoteAudio:   null,
   _presenceRef:  null,
   latencyMs:     0,
+  _iceBuffer:    [],
 
   async join(roomId, studentUid) {
     this.roomId = roomId;
@@ -200,8 +204,7 @@ const Listener = {
 
     const pc = new RTCPeerConnection(ICE_SERVERS);
     this.pc   = pc;
-
-    const iceBuffer = [];
+    this._iceBuffer = [];
 
     this._presenceRef = rtdb.ref(RTPaths.studentPresence(roomId, studentUid));
     await this._presenceRef.set({ uid: studentUid, role: 'student', joinedAt: rtdbTimestamp(), online: true });
@@ -210,6 +213,7 @@ const Listener = {
     pc.ontrack = (event) => {
       console.log('[Listener] ontrack event');
       const [stream] = event.streams;
+      
       if (!this.remoteAudio) {
         this.remoteAudio = new Audio();
         this.remoteAudio.autoplay = true;
@@ -217,10 +221,18 @@ const Listener = {
         this.remoteAudio.style.display = 'none';
         document.body.appendChild(this.remoteAudio);
       }
+      
       this.remoteAudio.srcObject = stream;
-      this.remoteAudio.play().catch(err => {
-        console.warn('[Listener] Play blocked:', err);
-      });
+      
+      // Attempt to play, handling mobile autoplay restrictions
+      const playPromise = this.remoteAudio.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(err => {
+          console.warn('[Listener] Play blocked or failed:', err);
+          // We rely on the "Start Listening" button to trigger this again
+        });
+      }
+      
       AudioAnalyser.start(stream);
     };
 
@@ -243,6 +255,16 @@ const Listener = {
       const s = stateMap[pc.connectionState] || { text: pc.connectionState, quality: '', cls: '' };
       if (statusEl) statusEl.textContent = s.text;
       if (qualEl)   { qualEl.textContent = s.quality; qualEl.className = `info-row-value ${s.cls}`; }
+      
+      // Auto-reconnect on failure
+      if (pc.connectionState === 'failed') {
+        console.log('[Listener] Connection failed, attempting to reconnect...');
+        setTimeout(() => {
+          if (this.roomId && this.pc === pc) {
+            this.join(this.roomId, studentUid);
+          }
+        }, 3000);
+      }
     };
 
     const offerPath = `${RTPaths.room(roomId)}/offer_to_${studentUid}`;
@@ -255,12 +277,13 @@ const Listener = {
         await pc.setLocalDescription(answer);
         const answerPath = `${RTPaths.room(roomId)}/answer_from_${studentUid}`;
         await rtdb.ref(answerPath).set({ type: answer.type, sdp: answer.sdp });
-        while (iceBuffer.length > 0) {
-          const cand = iceBuffer.shift();
+        
+        while (this._iceBuffer.length > 0) {
+          const cand = this._iceBuffer.shift();
           await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(e => {});
         }
       } catch (err) {
-        console.error('[Listener] Error:', err);
+        console.error('[Listener] Error handling offer:', err);
       }
     });
 
@@ -268,10 +291,10 @@ const Listener = {
     rtdb.ref(bcIcePath).on('child_added', async (snap) => {
       const candidate = snap.val();
       if (!candidate) return;
-      if (pc.remoteDescription) {
+      if (pc.remoteDescription && pc.remoteDescription.type) {
         pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => {});
       } else {
-        iceBuffer.push(candidate);
+        this._iceBuffer.push(candidate);
       }
     });
 
@@ -333,6 +356,7 @@ const AudioAnalyser = {
       this.analyser.fftSize = 256;
       this.source = this.ctx.createMediaStreamSource(stream);
       this.source.connect(this.analyser);
+      
       if (this.ctx.state === 'suspended') {
         const resume = () => {
           if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
@@ -343,7 +367,9 @@ const AudioAnalyser = {
         window.addEventListener('touchstart', resume);
       }
       this._render();
-    } catch (e) {}
+    } catch (e) {
+      console.warn('[AudioAnalyser] Start failed:', e);
+    }
   },
   _render() {
     const buf = new Uint8Array(this.analyser.frequencyBinCount);
