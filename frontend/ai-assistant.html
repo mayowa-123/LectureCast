@@ -1,0 +1,506 @@
+<!-- frontend/ai-assistant.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LectureCast - AI Assistant</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+            color: #333;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        header {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #1a73e8;
+            margin-bottom: 10px;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+        
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s;
+        }
+        
+        .btn-primary {
+            background: #1a73e8;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #1557b0;
+        }
+        
+        .btn-danger {
+            background: #d33b27;
+            color: white;
+        }
+        
+        .panel {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        
+        .panel-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 15px;
+            color: #1a73e8;
+            border-bottom: 2px solid #1a73e8;
+            padding-bottom: 10px;
+        }
+        
+        .layout {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+        }
+        
+        @media (max-width: 768px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+        }
+        
+        .transcript-display {
+            background: #f9f9f9;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 15px;
+            max-height: 300px;
+            overflow-y: auto;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        
+        .interim-text {
+            color: #999;
+            font-style: italic;
+        }
+        
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px;
+            background: #f0f0f0;
+            border-radius: 4px;
+            margin-bottom: 15px;
+            font-weight: 600;
+        }
+        
+        .status-icon {
+            font-size: 20px;
+        }
+        
+        .features {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        @media (max-width: 600px) {
+            .features {
+                grid-template-columns: 1fr;
+            }
+        }
+        
+        .feature-btn {
+            padding: 15px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: center;
+        }
+        
+        .feature-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+            background: #e3f2fd;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+        
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #1a73e8;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .error {
+            display: none;
+            background: #ffebee;
+            border: 1px solid #ef5350;
+            color: #c62828;
+            padding: 12px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+        
+        .output-box {
+            background: #f0f7ff;
+            border-left: 4px solid #1a73e8;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+        
+        .output-box h3 {
+            color: #1a73e8;
+            margin-bottom: 10px;
+        }
+        
+        .output-box p {
+            font-size: 14px;
+            line-height: 1.6;
+            margin-bottom: 10px;
+        }
+        
+        .output-box ul {
+            margin-left: 20px;
+            font-size: 14px;
+        }
+        
+        .output-box li {
+            margin-bottom: 5px;
+        }
+        
+        input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+        
+        .qa-item {
+            background: white;
+            border-left: 3px solid #7c4dff;
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+        }
+        
+        .qa-question {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 5px;
+        }
+        
+        .qa-answer {
+            color: #666;
+            font-size: 13px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <h1>🎙️ LectureCast - AI Assistant</h1>
+            <div class="controls">
+                <input type="text" id="lecture-title" placeholder="Lecture Title" value="My Lecture">
+                <button class="btn-primary" onclick="startBroadcast()">▶️ Start</button>
+                <button class="btn-danger" onclick="stopBroadcast()">⏹️ Stop</button>
+            </div>
+        </header>
+
+        <!-- Main Layout -->
+        <div class="layout">
+            <!-- Left Column -->
+            <div>
+                <!-- Transcript -->
+                <div class="panel">
+                    <div class="panel-title">📝 Live Transcript</div>
+                    <div class="status">
+                        <span class="status-icon" id="status-icon">⏹️</span>
+                        <span id="status-text">Not broadcasting</span>
+                    </div>
+                    <div id="transcript-display" class="transcript-display">
+                        <p style="color: #999;">Waiting for speech input...</p>
+                    </div>
+                </div>
+
+                <!-- AI Features -->
+                <div class="panel">
+                    <div class="panel-title">🤖 AI Features</div>
+                    <div class="features">
+                        <button class="feature-btn" onclick="summarizeLecture()">✨ Summarize</button>
+                        <button class="feature-btn" onclick="generateNotes()">📚 Generate Notes</button>
+                    </div>
+
+                    <div id="loading" class="loading">
+                        <div class="spinner"></div>
+                        <p>Processing...</p>
+                    </div>
+
+                    <div id="error" class="error"></div>
+
+                    <div id="summary-output"></div>
+                </div>
+
+                <!-- Notes -->
+                <div class="panel">
+                    <div class="panel-title">📄 Generated Notes</div>
+                    <div id="notes-output"></div>
+                </div>
+            </div>
+
+            <!-- Right Column - Q&A -->
+            <div class="panel">
+                <div class="panel-title">❓ Q&A Assistant</div>
+                <input 
+                    type="text" 
+                    id="question-input"
+                    placeholder="Ask a question..."
+                    onkeyup="handleQuestionKey(event)"
+                >
+                <button class="btn-primary" style="width: 100%;" onclick="askQuestion()">Send Question</button>
+                <div style="margin-top: 15px;">
+                    <h4 style="font-size: 13px; margin-bottom: 10px;">Recent Q&A:</h4>
+                    <div id="qa-output" style="max-height: 400px; overflow-y: auto;">
+                        <p style="color: #999; font-size: 12px;">No questions yet</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://www.gstatic.com/firebasejs/10.0.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.0.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.0.0/firebase-database.js"></script>
+
+    <!-- Your existing auth script -->
+    <script src="js/auth.js"></script>
+
+    <!-- AI Scripts -->
+    <script src="js/speech-to-text.js"></script>
+    <script src="js/ai-assistant.js"></script>
+
+    <!-- Page Logic -->
+    <script>
+        let lectureId;
+        let currentTranscript = '';
+
+        async function startBroadcast() {
+            lectureId = `lecture_${Date.now()}`;
+            const success = await speechToText.startListening(lectureId);
+            
+            if (success) {
+                document.getElementById('status-icon').textContent = '🎙️';
+                document.getElementById('status-text').textContent = 'Broadcasting...';
+                document.querySelector('.btn-primary').disabled = true;
+                
+                if (aiAssistant) {
+                    aiAssistant.lectureId = lectureId;
+                }
+            }
+        }
+
+        function stopBroadcast() {
+            speechToText.stopListening();
+            document.getElementById('status-icon').textContent = '⏹️';
+            document.getElementById('status-text').textContent = 'Stopped';
+            document.querySelector('.btn-primary').disabled = false;
+        }
+
+        function showLoading() {
+            document.getElementById('loading').style.display = 'block';
+        }
+
+        function hideLoading() {
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        function showError(msg) {
+            const el = document.getElementById('error');
+            el.textContent = '❌ ' + msg;
+            el.style.display = 'block';
+            setTimeout(() => {
+                el.style.display = 'none';
+            }, 5000);
+        }
+
+        function summarizeLecture() {
+            if (!lectureId) {
+                showError('Start broadcasting first');
+                return;
+            }
+            
+            const transcript = speechToText.transcript || '';
+            if (!transcript) {
+                showError('No transcript yet');
+                return;
+            }
+
+            showLoading();
+            aiAssistant.summarizeLecture(transcript).then(() => {
+                hideLoading();
+            }).catch(err => {
+                hideLoading();
+                showError(err.message);
+            });
+        }
+
+        function generateNotes() {
+            if (!lectureId) {
+                showError('Start broadcasting first');
+                return;
+            }
+
+            const transcript = speechToText.transcript || '';
+            const title = document.getElementById('lecture-title').value;
+            
+            if (!transcript) {
+                showError('No transcript yet');
+                return;
+            }
+
+            showLoading();
+            aiAssistant.generateNotes(transcript, title).then(() => {
+                hideLoading();
+            }).catch(err => {
+                hideLoading();
+                showError(err.message);
+            });
+        }
+
+        function askQuestion() {
+            if (!lectureId) {
+                showError('Start broadcasting first');
+                return;
+            }
+
+            const question = document.getElementById('question-input').value.trim();
+            if (!question) {
+                showError('Enter a question');
+                return;
+            }
+
+            showLoading();
+            aiAssistant.askQuestion(question).then(answer => {
+                hideLoading();
+                displayQA(question, answer);
+                document.getElementById('question-input').value = '';
+            }).catch(err => {
+                hideLoading();
+                showError(err.message);
+            });
+        }
+
+        function handleQuestionKey(e) {
+            if (e.key === 'Enter') {
+                askQuestion();
+            }
+        }
+
+        function displayQA(question, answer) {
+            const qaOutput = document.getElementById('qa-output');
+            if (qaOutput.textContent.includes('No questions yet')) {
+                qaOutput.innerHTML = '';
+            }
+            
+            const item = document.createElement('div');
+            item.className = 'qa-item';
+            item.innerHTML = `
+                <div class="qa-question">Q: ${question}</div>
+                <div class="qa-answer">${answer.answer || 'Loading...'}</div>
+            `;
+            qaOutput.insertBefore(item, qaOutput.firstChild);
+        }
+
+        // Display summary
+        document.addEventListener('summaryReady', (e) => {
+            const summary = e.detail;
+            const html = `
+                <div class="output-box">
+                    <h3>${summary.topic}</h3>
+                    <p>${summary.summary}</p>
+                    <strong>Key Points:</strong>
+                    <ul>
+                        ${summary.key_points.map(p => `<li>${p}</li>`).join('')}
+                    </ul>
+                </div>
+            `;
+            document.getElementById('summary-output').innerHTML = html;
+        });
+
+        // Display notes
+        document.addEventListener('notesReady', (e) => {
+            const notes = e.detail;
+            const html = `
+                <div class="output-box">
+                    <h3>${notes.topic}</h3>
+                    <p>${notes.summary}</p>
+                    <strong>Key Points:</strong>
+                    <ul>
+                        ${notes.key_points.map(p => `<li>${p}</li>`).join('')}
+                    </ul>
+                    ${notes.examples && notes.examples.length > 0 ? `
+                        <strong>Examples:</strong>
+                        <ul>
+                            ${notes.examples.map(e => `<li>${e}</li>`).join('')}
+                        </ul>
+                    ` : ''}
+                </div>
+            `;
+            document.getElementById('notes-output').innerHTML = html;
+        });
+    </script>
+</body>
+</html>
