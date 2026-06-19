@@ -15,6 +15,9 @@ class SpeechToText {
         this.transcript = '';
         this.interimTranscript = '';
         this.lectureId = null;
+        this.authToken = null;
+        this.lastChunkTime = 0;
+        this.chunkPersistInterval = 5000; // Persist every 5 seconds
         
         this.recognition.continuous = true;
         this.recognition.interimResults = true;
@@ -37,6 +40,8 @@ class SpeechToText {
                 
                 if (event.results[i].isFinal) {
                     this.transcript += transcript + ' ';
+                    // Persist final transcript chunks to backend
+                    this.persistTranscriptChunk(transcript);
                 } else {
                     this.interimTranscript += transcript;
                 }
@@ -47,12 +52,73 @@ class SpeechToText {
         
         this.recognition.onerror = (event) => {
             console.error('Speech error:', event.error);
+            // Auto-restart on mobile network errors
+            if (event.error === 'network' && this.isListening && this.lectureId) {
+                console.log('Network error detected. Restarting speech recognition...');
+                setTimeout(() => {
+                    if (this.isListening) {
+                        try {
+                            this.recognition.start();
+                        } catch (e) {
+                            console.error('Failed to restart after network error:', e);
+                        }
+                    }
+                }, 1000);
+            }
         };
         
         this.recognition.onend = () => {
             console.log('Listening stopped');
             this.isListening = false;
+            // Auto-restart if still supposed to be listening (mobile resilience)
+            if (this.lectureId && this.mediaStream) {
+                console.log('Speech recognition ended. Attempting to restart...');
+                setTimeout(() => {
+                    if (this.lectureId && this.mediaStream) {
+                        try {
+                            this.recognition.start();
+                            this.isListening = true;
+                        } catch (e) {
+                            console.error('Failed to restart speech recognition:', e);
+                        }
+                    }
+                }, 500);
+            }
         };
+    }
+    
+    async persistTranscriptChunk(text) {
+        if (!this.lectureId || !this.authToken || !text.trim()) {
+            return;
+        }
+        
+        const now = Date.now();
+        // Throttle persistence to avoid too many requests
+        if (now - this.lastChunkTime < 2000) {
+            return;
+        }
+        this.lastChunkTime = now;
+        
+        try {
+            const response = await fetch('/api/ai/transcript-chunk', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${this.authToken}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    lecture_id: this.lectureId,
+                    text: text.trim(),
+                    timestamp: now
+                })
+            });
+            
+            if (!response.ok) {
+                console.warn('Failed to persist transcript chunk:', response.status);
+            }
+        } catch (error) {
+            console.error('Error persisting transcript chunk:', error);
+        }
     }
     
     async startListening(lectureId) {
@@ -64,6 +130,11 @@ class SpeechToText {
         if (this.isListening) return false;
         
         try {
+            // Get auth token from Firebase
+            if (window.LectureCastFirebase && window.LectureCastFirebase.auth.currentUser) {
+                this.authToken = await window.LectureCastFirebase.auth.currentUser.getIdToken();
+            }
+            
             this.mediaStream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     echoCancellation: true,
@@ -75,18 +146,20 @@ class SpeechToText {
             this.lectureId = lectureId;
             this.transcript = '';
             this.interimTranscript = '';
+            this.lastChunkTime = 0;
             
             this.recognition.start();
             return true;
         } catch (error) {
             console.error('Microphone error:', error);
-            alert('Microphone access denied');
+            alert('Microphone access denied. Please allow microphone access to use speech recognition.');
             return false;
         }
     }
     
     stopListening() {
         if (!this.isListening) return;
+        this.lectureId = null;
         this.recognition.stop();
         if (this.mediaStream) {
             this.mediaStream.getTracks().forEach(track => track.stop());
