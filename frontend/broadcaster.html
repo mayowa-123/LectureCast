@@ -7,6 +7,56 @@
   <link rel="stylesheet" href="main.css">
   <link rel="stylesheet" href="dashboard.css">
   <link rel="stylesheet" href="live.css">
+  <style>
+    /* AI Assistant UI Styles */
+    .ai-controls {
+      display: flex;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .ai-btn {
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+    .ai-btn-sparkle {
+      background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
+      color: white;
+      border: none;
+    }
+    .ai-btn-sparkle:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+    }
+    .ai-status-panel {
+      padding: 10px 16px;
+      background: #f8fafc;
+      border-top: 1px solid var(--border);
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      display: none;
+    }
+    .ai-output-modal .modal-sheet {
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+    .ai-content {
+      line-height: 1.6;
+      font-size: 0.9375rem;
+    }
+    .ai-content h3 { color: var(--primary); margin-bottom: 12px; }
+    .ai-content ul { padding-left: 20px; margin: 12px 0; }
+    .ai-content li { margin-bottom: 6px; }
+  </style>
   <link rel="stylesheet" href="responsive.css">
   <!-- Firebase SDK -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
@@ -111,6 +161,26 @@
   <!-- ── Sticky Bottom: Notes + Mic ───────────────────────── -->
   <div style="position:fixed; bottom:0; left:0; right:0; z-index:50; background:var(--bg); border-top:1px solid var(--border); padding-bottom:env(safe-area-inset-bottom)">
 
+    <!-- AI Assistant Row -->
+    <div class="ai-controls">
+      <button class="ai-btn ai-btn-sparkle" id="aiSummarizeBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        AI Summarize
+      </button>
+      <button class="ai-btn ai-btn-sparkle" id="aiNotesBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        AI Study Notes
+      </button>
+      <button class="ai-btn ai-btn-sparkle" id="aiQABtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        AI Q&A
+      </button>
+    </div>
+
+    <div id="aiStatusPanel" class="ai-status-panel">
+      <span id="aiStatusText">AI is processing...</span>
+    </div>
+
     <!-- Notes input -->
     <div class="notes-input-row">
       <textarea
@@ -160,6 +230,21 @@
 
 </div>
 
+<!-- ── AI Output Modal ────────────────────────────────────── -->
+<div class="modal-overlay hidden" id="aiOutputModal">
+  <div class="modal-sheet ai-output-modal">
+    <div class="modal-handle"></div>
+    <h3 class="modal-title" id="aiModalTitle">AI Assistant</h3>
+    <div id="aiModalContent" class="ai-content mb-20">
+      <!-- AI result goes here -->
+    </div>
+    <div class="flex gap-12">
+      <button class="btn btn-primary flex-1" id="closeAiModalBtn">Close</button>
+      <button class="btn btn-success flex-1" id="pushToNotesBtn">Push to Student Notes</button>
+    </div>
+  </div>
+</div>
+
 <!-- ── Confirm Stop Modal ────────────────────────────────── -->
 <div class="modal-overlay hidden" id="confirmStopModal">
   <div class="modal-sheet" style="max-height:unset">
@@ -182,6 +267,105 @@
 <script src="rooms.js"></script>
 <script src="webrtc.js"></script>
 <script src="broadcast.js"></script>
+<script src="js/speech-to-text.js"></script>
+<script src="js/ai-assistant.js"></script>
+<script>
+  // AI Integration for Broadcaster
+  document.addEventListener('DOMContentLoaded', () => {
+    const summarizeBtn = document.getElementById('aiSummarizeBtn');
+    const notesBtn = document.getElementById('aiNotesBtn');
+    const qaBtn = document.getElementById('aiQABtn');
+    const statusPanel = document.getElementById('aiStatusPanel');
+    const statusText = document.getElementById('aiStatusText');
+    const modal = document.getElementById('aiOutputModal');
+    
+    let lastAiResult = null;
+
+    const showAiLoading = (text) => {
+      statusText.textContent = text;
+      statusPanel.style.display = 'block';
+    };
+
+    const hideAiLoading = () => {
+      statusPanel.style.display = 'none';
+    };
+
+    const showAiResult = (title, content, rawData) => {
+      document.getElementById('aiModalTitle').textContent = title;
+      document.getElementById('aiModalContent').innerHTML = content;
+      lastAiResult = rawData;
+      Modal.open('aiOutputModal');
+    };
+
+    summarizeBtn.addEventListener('click', async () => {
+      if (!speechToText.transcript) {
+        Toast.error('No transcript available yet. Speak more!');
+        return;
+      }
+      showAiLoading('Summarizing lecture...');
+      try {
+        const summary = await aiAssistant.summarizeLecture(speechToText.transcript);
+        const html = `
+          <h3>${summary.topic}</h3>
+          <p>${summary.summary}</p>
+          <strong>Key Points:</strong>
+          <ul>${summary.key_points.map(p => `<li>${p}</li>`).join('')}</ul>
+        `;
+        showAiResult('Lecture Summary', html, summary.summary);
+      } catch (err) {
+        Toast.error(err.message);
+      } finally {
+        hideAiLoading();
+      }
+    });
+
+    notesBtn.addEventListener('click', async () => {
+      if (!speechToText.transcript) {
+        Toast.error('No transcript available yet.');
+        return;
+      }
+      showAiLoading('Generating study notes...');
+      try {
+        const title = document.getElementById('barCourseName').textContent || 'Lecture Notes';
+        const notes = await aiAssistant.generateNotes(speechToText.transcript, title);
+        showAiResult('AI Study Notes', `<div style="white-space: pre-wrap;">${notes}</div>`, notes);
+      } catch (err) {
+        Toast.error(err.message);
+      } finally {
+        hideAiLoading();
+      }
+    });
+
+    qaBtn.addEventListener('click', () => {
+      const question = window.prompt('Ask the AI about this lecture:');
+      if (!question) return;
+      
+      showAiLoading('AI is thinking...');
+      aiAssistant.askQuestion(question).then(answer => {
+        showAiResult('AI Answer', `<p>${answer.answer}</p>`, answer.answer);
+      }).catch(err => {
+        Toast.error(err.message);
+      }).finally(() => {
+        hideAiLoading();
+      });
+    });
+
+    document.getElementById('pushToNotesBtn').addEventListener('click', async () => {
+      if (!lastAiResult) return;
+      const textarea = document.getElementById('notesTextarea');
+      if (textarea) {
+        textarea.value = (textarea.value ? textarea.value + '\n\n' : '') + '--- AI GENERATED ---\n' + lastAiResult;
+        textarea.dispatchEvent(new Event('input'));
+        Toast.success('Added to notes editor. Click "Update Notes" to share with students.');
+        Modal.close('aiOutputModal');
+      }
+    });
+
+    document.getElementById('closeAiModalBtn').addEventListener('click', () => {
+      Modal.close('aiOutputModal');
+    });
+  });
+</script>
 
 </body>
 </html>

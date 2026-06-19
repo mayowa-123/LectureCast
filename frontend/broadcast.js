@@ -60,6 +60,15 @@ var BroadcastScreen = {
       await Broadcaster.start(this.roomId);
       await RoomsModule.startBroadcast(this.roomId);
       this.startTime = Date.now();
+      
+      // Initialize AI Speech-to-Text
+      if (typeof speechToText !== 'undefined') {
+        speechToText.startListening(this.roomId);
+        if (typeof aiAssistant !== 'undefined') {
+          aiAssistant.lectureId = this.roomId;
+        }
+      }
+
       Toast.success('Broadcasting started! Students can now join.');
     } catch(err) {
       Toast.error(err.message || 'Could not start broadcast. Check microphone permission.');
@@ -216,6 +225,11 @@ var BroadcastScreen = {
     Modal.close('confirmStopModal');
     var duration = Math.round((Date.now() - (this.startTime || Date.now())) / 1000);
     try {
+      // Stop AI Speech-to-Text
+      if (typeof speechToText !== 'undefined') {
+        speechToText.stopListening();
+      }
+
       await Broadcaster.stop();
       await RoomsModule.stopBroadcast(this.roomId, {
         peakStudents:    this.peakStudents,

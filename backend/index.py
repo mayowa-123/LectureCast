@@ -13,6 +13,7 @@ from backend.api.auth      import auth_bp
 from backend.api.rooms     import rooms_bp
 from backend.api.users     import users_bp
 from backend.api.analytics import analytics_bp
+from backend.api.ai        import ai_bp
 
 
 def create_app():
@@ -44,6 +45,7 @@ def create_app():
     app.register_blueprint(rooms_bp,     url_prefix='/api/rooms')
     app.register_blueprint(users_bp,     url_prefix='/api/users')
     app.register_blueprint(analytics_bp, url_prefix='/api/analytics')
+    app.register_blueprint(ai_bp,        url_prefix='/api/ai')
 
     # ── Health check route ────────────────────────────────
     @app.route('/')

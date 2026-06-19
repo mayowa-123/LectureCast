@@ -95,15 +95,22 @@ class SpeechToText {
     
     updateDisplay() {
         const display = document.getElementById('transcript-display');
-        if (!display) return;
-        
-        const html = `
-            <div>
-                <div style="color: #333; margin-bottom: 10px;">${this.transcript}</div>
-                ${this.interimTranscript ? `<div class="interim-text">${this.interimTranscript}</div>` : ''}
-            </div>
-        `;
-        display.innerHTML = html;
+        if (display) {
+            const html = `
+                <div>
+                    <div style="color: #333; margin-bottom: 10px;">${this.transcript}</div>
+                    ${this.interimTranscript ? `<div class="interim-text">${this.interimTranscript}</div>` : ''}
+                </div>
+            `;
+            display.innerHTML = html;
+        }
+
+        // Also update the notes textarea if it's empty or the user hasn't typed much
+        const notesTextarea = document.getElementById('notesTextarea');
+        if (notesTextarea && (!notesTextarea.value || notesTextarea.value.length < 10)) {
+            // We don't want to overwrite user typing, but providing a live transcript preview can be helpful
+            // However, for now, let's just keep the transcript in the background for AI processing
+        }
     }
 }
 
