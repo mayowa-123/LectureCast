@@ -45,7 +45,7 @@ def create_app():
     app.register_blueprint(rooms_bp,     url_prefix='/api/rooms')
     app.register_blueprint(users_bp,     url_prefix='/api/users')
     app.register_blueprint(analytics_bp, url_prefix='/api/analytics')
-    app.register_blueprint(ai_bp,        url_prefix='/api/ai')
+    app.register_blueprint(ai_bp)
 
     # ── Health check route ────────────────────────────────
     @app.route('/')
