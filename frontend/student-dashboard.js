@@ -1,6 +1,6 @@
 /* ============================================================
-   LectureCast — student-dashboard.js
-   Real Firestore live room browse, join by code, hero stats
+   LectureCast — student-dashboard.js (UPDATED)
+   Real Firestore live room browse + ENROLLMENT CHECK
    ============================================================ */
 
 var auth = window.LectureCastFirebase.auth;
@@ -27,7 +27,7 @@ var StudentDashboard = {
     }
 
     this._updateHero();
-    this._listenLiveRooms();
+    this._listenLiveEnrolledRooms(); // ✅ UPDATED: Now shows only enrolled + live
     this._bindJoinCode();
     this._bindFilters();
     this._loadStreak();
@@ -58,15 +58,52 @@ var StudentDashboard = {
     }
   },
 
-  _listenLiveRooms: function() {
+  _listenLiveEnrolledRooms: function() {
     var self = this;
     if (this._unsubRooms) this._unsubRooms();
 
-    this._unsubRooms = RoomsModule.listenLiveRooms(this.filters, function(rooms) {
-      self._renderRooms(rooms);
-      var liveEl = document.getElementById('heroLiveNow');
-      if (liveEl) liveEl.textContent = rooms.length;
-    });
+    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    if (!uid) {
+      console.error('No user ID found');
+      return;
+    }
+
+    console.log('[Dashboard] Loading enrolled classes for student:', uid);
+
+    // Get enrolled classes + filter by live status
+    var enrolledRooms = [];
+    
+    db.collectionGroup('enrollments')
+      .where('studentId', '==', uid)
+      .where('status', '==', 'active')
+      .onSnapshot(function(enrollmentSnap) {
+        
+        // Get room details for each enrollment
+        var roomPromises = enrollmentSnap.docs.map(function(doc) {
+          var roomRef = doc.ref.parent.parent; // Navigate to room
+          return roomRef.get().then(function(roomSnap) {
+            if (roomSnap.exists) {
+              var roomData = roomSnap.data();
+              roomData.id = roomSnap.id;
+              return roomData;
+            }
+            return null;
+          });
+        });
+
+        Promise.all(roomPromises).then(function(rooms) {
+          // Filter: only show LIVE rooms
+          var liveRooms = rooms.filter(function(r) {
+            return r && r.status === 'live';
+          });
+
+          console.log(`[Dashboard] Found ${liveRooms.length} live enrolled classes`);
+          self._renderRooms(liveRooms);
+          
+          var liveEl = document.getElementById('heroLiveNow');
+          if (liveEl) liveEl.textContent = liveRooms.length;
+        });
+      });
   },
 
   _renderRooms: function(rooms) {
@@ -75,7 +112,10 @@ var StudentDashboard = {
     if (!container) return;
 
     if (!rooms.length) {
-      if (empty) empty.classList.remove('hidden');
+      if (empty) {
+        empty.classList.remove('hidden');
+        empty.querySelector('p').textContent = 'No live classes right now. Check "My Classes" to see all your enrolled courses.';
+      }
       container.querySelectorAll('.available-room-card').forEach(function(el) { el.remove(); });
       return;
     }
@@ -110,37 +150,51 @@ var StudentDashboard = {
       return;
     }
 
+    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    if (!uid) {
+      Toast.error('Please sign in first.');
+      return;
+    }
+
     var btn = document.getElementById('joinCodeBtn');
     setLoading(btn, true);
 
     try {
-      var room = await RoomsModule.findRoomByCode(code);
-      if (!room) {
-        Toast.error('Room not found. Check the code and try again.');
-        setLoading(btn, false);
-        return;
+      // ✅ NEW: Use enrollment system instead of direct join
+      console.log('[Join Code] Attempting to enroll with code:', code);
+      
+      var result = await EnrollmentManager.enrollByCode(uid, code);
+      
+      if (result.success) {
+        Toast.success('Enrolled successfully! Joining class...');
+        setTimeout(function() {
+          window.location.href = 'listening-room.html?id=' + result.roomId;
+        }, 500);
       }
-      if (room.status !== 'live') {
-        Toast.error('This room is not live right now.');
-        setLoading(btn, false);
-        return;
-      }
-      window.location.href = 'listening-room.html?id=' + room.id;
     } catch(err) {
-      Toast.error('Could not find room.');
+      console.error('[Join Code] Error:', err);
+      Toast.error(err.message || 'Could not find or join class. Check the code and try again.');
       setLoading(btn, false);
     }
   },
 
-  joinRoom: async function(codeOrId) {
-    if (!codeOrId) return;
-    if (codeOrId.length === 6) {
-      var input = document.getElementById('joinCodeInput');
-      if (input) input.value = codeOrId;
-      await this._joinByCode();
-    } else {
-      window.location.href = 'listening-room.html?id=' + codeOrId;
+  joinRoom: async function(roomId) {
+    if (!roomId) return;
+    
+    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    if (!uid) {
+      Toast.error('Please sign in first.');
+      return;
     }
+
+    // Check enrollment before joining
+    var isEnrolled = await EnrollmentManager.isEnrolled(uid, roomId);
+    if (!isEnrolled) {
+      Toast.error('You are not enrolled in this class.');
+      return;
+    }
+
+    window.location.href = 'listening-room.html?id=' + roomId;
   },
 
   _bindFilters: function() {
@@ -202,7 +256,9 @@ var StudentDashboard = {
 document.addEventListener('DOMContentLoaded', function() {
   StudentDashboard.init();
 });
+
 window.addEventListener('beforeunload', function() {
   StudentDashboard.destroy();
 });
+
 window.StudentDashboard = StudentDashboard;
