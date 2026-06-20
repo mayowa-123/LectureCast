@@ -1,137 +1,134 @@
-# backend/services/groq.py
-from groq import Groq
+import os
+import requests
 import json
-import time
-from utils.errors import APIError
+from config import Config
 from utils.logger import logger
+from utils.errors import GroqError
 
 class GroqService:
-    """Groq AI Service - FREE"""
-    
-    MODEL = "llama-3.1-70b-versatile"
-    MAX_RETRIES = 3
+    MODEL = "llama-3.3-70b-versatile"  # Same model as PitchSide
+    API_URL = "https://api.groq.com/openai/v1/chat/completions"  # Direct endpoint like PitchSide
     
     def __init__(self, api_key):
         self.api_key = api_key
         if not api_key:
-            raise ValueError("GROQ_API_KEY not set")
-        self.client = Groq(api_key=api_key)
+            raise ValueError("GROQ_API_KEY not configured")
     
-    def _call_api(self, messages, temperature=0.7, max_tokens=2000):
-        """Call Groq API"""
-        for attempt in range(self.MAX_RETRIES):
-            try:
-                response = self.client.chat.completions.create(
-                    model=self.MODEL,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens
-                )
-                return response.choices[0].message.content
-            except Exception as e:
-                if attempt < self.MAX_RETRIES - 1:
-                    time.sleep(2 ** attempt)
-                    continue
-                raise APIError(f"Groq error: {str(e)}")
-    
-    def summarize_lecture(self, transcript, previous_context=""):
-        """Summarize lecture"""
-        logger.info("Summarizing lecture...")
+    def summarize_lecture(self, transcript):
+        """Generate a summary of the lecture transcript."""
+        if not transcript or not transcript.strip():
+            raise GroqError("Transcript cannot be empty")
         
-        system_prompt = """You are an expert summarizer. Return ONLY valid JSON:
-{
-    "topic": "Main topic",
-    "summary": "2-3 sentence summary",
-    "key_points": ["Point 1", "Point 2", "Point 3"]
-}"""
+        prompt = f"""You are an expert lecture summarizer. Analyze this lecture transcript and provide a response in JSON format with these fields:
+- topic: (one-line title)
+- summary: (3-5 key points as a string)
+- concepts: (important terms and definitions as a string)
+- examples: (real-world applications as a string)
+- takeaways: (what students should remember as a string)
 
-        user_message = f"""Summarize this lecture:
-
+Lecture Transcript:
 {transcript}
-"""
-        if previous_context:
-            user_message += f"\nPrevious context: {previous_context}"
+
+Return only valid JSON."""
         
-        try:
-            response_text = self._call_api(
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message}
-                ],
-                temperature=0.5,
-                max_tokens=800
-            )
-            result = json.loads(response_text.strip())
-            logger.info("Summarization done")
-            return result
-        except json.JSONDecodeError:
-            logger.error("Failed to parse response")
-            raise APIError("Failed to parse AI response")
+        return self._call_api([
+            {"role": "user", "content": prompt}
+        ])
     
-    def answer_question(self, question, lecture_transcript, lecture_context="", previous_qa=None):
-        """Answer student questions"""
-        logger.info(f"Answering: {question}")
+    def answer_question(self, question, lecture_context):
+        """Answer a student question based on lecture context."""
+        if not question or not question.strip():
+            raise GroqError("Question cannot be empty")
         
-        system_prompt = """You are a helpful academic assistant. Answer ONLY from lecture content. Return valid JSON:
-{
-    "answer": "Your answer",
-    "confidence": 0.95,
-    "sources": ["Reference"]
-}"""
+        context_text = lecture_context or "No lecture context available"
+        prompt = f"""Based on this lecture context, answer the student's question accurately and concisely:
 
-        user_message = f"""Question: {question}
+Lecture Context:
+{context_text}
 
-Lecture: {lecture_transcript}
-"""
-        if lecture_context:
-            user_message += f"\nContext: {lecture_context}"
+Student Question: {question}
+
+Provide a clear answer focused on the lecture material."""
         
-        try:
-            response_text = self._call_api(
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message}
-                ],
-                temperature=0.3,
-                max_tokens=600
-            )
-            result = json.loads(response_text.strip())
-            logger.info("Question answered")
-            return result
-        except json.JSONDecodeError:
-            logger.error("Failed to parse response")
-            raise APIError("Failed to parse AI response")
+        return self._call_api([
+            {"role": "user", "content": prompt}
+        ])
     
-    def generate_notes(self, transcript, title):
-        """Generate notes"""
-        logger.info(f"Generating notes for: {title}")
+    def generate_notes(self, transcript):
+        """Generate structured notes from transcript."""
+        if not transcript or not transcript.strip():
+            raise GroqError("Transcript cannot be empty")
         
-        system_prompt = """You are a note organizer. Return ONLY valid JSON:
-{
-    "topic": "Topic",
-    "summary": "Summary",
-    "key_points": ["Point 1", "Point 2"],
-    "definitions": [{"term": "Term", "definition": "Def"}],
-    "examples": ["Example 1"],
-    "key_takeaways": ["Takeaway 1"]
-}"""
+        prompt = f"""Create comprehensive study notes from this lecture. Return as JSON with fields:
+- title: (topic name)
+- overview: (brief overview)
+- main_points: (main points as a string, numbered)
+- definitions: (important definitions as a string)
+- examples: (examples as a string)
+- review_questions: (3-5 review questions as a string)
+- key_takeaways: (key takeaways as a string)
 
-        user_message = f"""Create notes for: {title}
+Lecture Transcript:
+{transcript}
 
-{transcript}"""
+Return only valid JSON."""
         
-        try:
-            response_text = self._call_api(
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message}
-                ],
-                temperature=0.6,
-                max_tokens=1200
-            )
-            result = json.loads(response_text.strip())
-            logger.info("Notes generated")
-            return result
-        except json.JSONDecodeError:
-            logger.error("Failed to parse response")
-            raise APIError("Failed to parse AI response")
+        return self._call_api([
+            {"role": "user", "content": prompt}
+        ])
+    
+    def _call_api(self, messages, max_tokens=800):
+        """Call Groq API directly (same way as PitchSide)."""
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.api_key}"
+        }
+        
+        payload = {
+            "model": self.MODEL,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": 0.7
+        }
+        
+        logger.info(f"Calling Groq API with model: {self.MODEL}")
+        
+        for attempt in range(3):
+            try:
+                response = requests.post(
+                    self.API_URL,
+                    headers=headers,
+                    json=payload,
+                    timeout=30
+                )
+                
+                logger.info(f"Groq API response status: {response.status_code}")
+                
+                # Check for HTTP errors
+                if response.status_code != 200:
+                    logger.error(f"Groq API error: {response.status_code} - {response.text}")
+                    raise GroqError(f"Groq API returned {response.status_code}: {response.text}")
+                
+                data = response.json()
+                
+                # Extract content from response (same format as PitchSide)
+                if "choices" in data and len(data["choices"]) > 0:
+                    content = data["choices"][0]["message"]["content"]
+                    logger.info(f"Successfully got response from Groq: {len(content)} chars")
+                    return content
+                else:
+                    logger.error(f"Invalid Groq response format: {data}")
+                    raise GroqError("Invalid response format from Groq API")
+                    
+            except requests.exceptions.RequestException as e:
+                logger.warning(f"Groq API attempt {attempt + 1} failed: {str(e)}")
+                if attempt == 2:
+                    raise GroqError(f"Groq API error after 3 attempts: {str(e)}")
+            except json.JSONDecodeError as e:
+                logger.error(f"JSON decode error: {str(e)}")
+                if attempt == 2:
+                    raise GroqError(f"Invalid JSON response from Groq: {str(e)}")
+            except Exception as e:
+                logger.error(f"Unexpected error: {str(e)}")
+                if attempt == 2:
+                    raise GroqError(f"Unexpected error: {str(e)}")
