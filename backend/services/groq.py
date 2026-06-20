@@ -8,11 +8,24 @@ from utils.errors import GroqError
 class GroqService:
     MODEL = "llama-3.3-70b-versatile"  # Same model as PitchSide
     API_URL = "https://api.groq.com/openai/v1/chat/completions"  # Direct endpoint like PitchSide
+import os
+import requests
+import json
+from utils.logger import logger
+from utils.errors import GroqError
+
+class GroqService:
+    MODEL = "llama-3.3-70b-versatile"  # Same model as PitchSide
+    API_URL = "https://api.groq.com/openai/v1/chat/completions"  # Direct endpoint like PitchSide
     
-    def __init__(self, api_key):
-        self.api_key = api_key
-        if not api_key:
-            raise ValueError("GROQ_API_KEY not configured")
+    def __init__(self, api_key=None):
+        # Try to get API key from parameter first, then from environment
+        self.api_key = api_key or os.getenv('GROQ_API_KEY')
+        
+        if not self.api_key:
+            raise ValueError("GROQ_API_KEY not found in environment or config")
+        
+        logger.info(f"✅ GroqService initialized with API key: {self.api_key[:10]}...")
     
     def summarize_lecture(self, transcript):
         """Generate a summary of the lecture transcript."""
@@ -95,6 +108,7 @@ Return only valid JSON."""
         
         for attempt in range(3):
             try:
+                logger.info(f"Groq API attempt {attempt + 1}/3")
                 response = requests.post(
                     self.API_URL,
                     headers=headers,
@@ -106,24 +120,26 @@ Return only valid JSON."""
                 
                 # Check for HTTP errors
                 if response.status_code != 200:
-                    logger.error(f"Groq API error: {response.status_code} - {response.text}")
-                    raise GroqError(f"Groq API returned {response.status_code}: {response.text}")
+                    error_msg = response.text[:200]
+                    logger.error(f"Groq API error: {response.status_code} - {error_msg}")
+                    raise GroqError(f"Groq API returned {response.status_code}: {error_msg}")
                 
                 data = response.json()
                 
                 # Extract content from response (same format as PitchSide)
                 if "choices" in data and len(data["choices"]) > 0:
                     content = data["choices"][0]["message"]["content"]
-                    logger.info(f"Successfully got response from Groq: {len(content)} chars")
+                    logger.info(f"✅ Successfully got response from Groq: {len(content)} chars")
                     return content
                 else:
                     logger.error(f"Invalid Groq response format: {data}")
                     raise GroqError("Invalid response format from Groq API")
                     
             except requests.exceptions.RequestException as e:
-                logger.warning(f"Groq API attempt {attempt + 1} failed: {str(e)}")
+                error_msg = str(e)[:100]
+                logger.warning(f"Groq API attempt {attempt + 1} failed: {error_msg}")
                 if attempt == 2:
-                    raise GroqError(f"Groq API error after 3 attempts: {str(e)}")
+                    raise GroqError(f"Groq API error after 3 attempts: {error_msg}")
             except json.JSONDecodeError as e:
                 logger.error(f"JSON decode error: {str(e)}")
                 if attempt == 2:
