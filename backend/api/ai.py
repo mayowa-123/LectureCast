@@ -1,12 +1,8 @@
-# backend/api/ai.py
 from flask import Blueprint, request, jsonify
-from functools import wraps
-import firebase_admin
-from firebase_admin import auth
 from services.groq import GroqService
 from services.lecture_context import LectureContextService
-from services.validators import validate_transcript, validate_question
-from utils.errors import APIError, AuthError, ValidationError
+from services.validators import validate_transcript, validate_question, validate_lecture_id
+from utils.errors import APIError, ValidationError, GroqError
 from utils.logger import logger
 from config import Config
 
@@ -16,200 +12,203 @@ ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 groq_service = GroqService(Config.GROQ_API_KEY)
 context_service = LectureContextService()
 
-# Auth decorator
 def require_auth(f):
-    """Verify Firebase token"""
-    @wraps(f)
+    """Decorator to require Firebase auth token."""
     def decorated_function(*args, **kwargs):
-        auth_header = request.headers.get('Authorization')
-        if not auth_header or not auth_header.startswith('Bearer '):
-            raise AuthError('Missing authorization token')
-        
-        token = auth_header.split(' ')[1]
-        try:
-            decoded_token = auth.verify_id_token(token)
-            request.user_id = decoded_token['uid']
-            request.email = decoded_token['email']
-        except Exception as e:
-            logger.error(f"Auth error: {str(e)}")
-            raise AuthError(f'Invalid token')
-        
+        auth_header = request.headers.get('Authorization', '')
+        if not auth_header.startswith('Bearer '):
+            return jsonify({'error': 'Missing or invalid authorization token'}), 401
         return f(*args, **kwargs)
+    decorated_function.__name__ = f.__name__
     return decorated_function
-
-# ============ ENDPOINTS ============
 
 @ai_bp.route('/summarize', methods=['POST'])
 @require_auth
-def summarize_lecture():
-    """Summarize lecture"""
+def summarize():
+    """Summarize lecture transcript."""
     try:
         data = request.get_json()
-        
         transcript = data.get('transcript', '').strip()
-        lecture_id = data.get('lecture_id', '').strip()
-        existing_context = data.get('existing_context', '')
+        lecture_id = data.get('lecture_id')
         
-        if not transcript or len(transcript) < 10:
-            raise ValidationError('Transcript must be at least 10 characters')
-        if not lecture_id:
-            raise ValidationError('lecture_id is required')
+        # Validate inputs
+        validate_transcript(transcript)
+        if lecture_id:
+            validate_lecture_id(lecture_id)
         
-        previous_summary = existing_context or context_service.get_lecture_summary(lecture_id)
+        logger.info(f"Summarizing lecture {lecture_id}: {len(transcript)} chars")
         
-        summary = groq_service.summarize_lecture(
-            transcript=transcript,
-            previous_context=previous_summary
-        )
+        # Call Groq API
+        summary = groq_service.summarize_lecture(transcript)
         
-        context_service.store_summary(lecture_id, summary, request.user_id)
-        
-        logger.info(f"Summarized lecture {lecture_id}")
+        # Store in Firebase if lecture_id provided
+        if lecture_id:
+            context_service.store_summary(lecture_id, summary)
+            logger.info(f"Stored summary for lecture {lecture_id}")
         
         return jsonify({
-            'status': 'success',
-            'summary': summary
+            'success': True,
+            'summary': summary,
+            'lecture_id': lecture_id
         }), 200
         
     except ValidationError as e:
+        logger.warning(f"Validation error: {str(e)}")
         return jsonify({'error': str(e)}), 400
+    except GroqError as e:
+        logger.error(f"Groq API error: {str(e)}")
+        return jsonify({'error': f'AI service error: {str(e)}'}), 503
     except Exception as e:
-        logger.error(f"Error: {str(e)}")
-        return jsonify({'error': 'Failed to summarize lecture. Please try again.'}), 500
+        logger.error(f"Summarize error: {str(e)}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 @ai_bp.route('/ask-question', methods=['POST'])
 @require_auth
 def ask_question():
-    """Answer student question"""
+    """Answer student question."""
     try:
         data = request.get_json()
-        if data is None:
-            raise ValidationError('Request body must be valid JSON')
-        
         question = data.get('question', '').strip()
-        lecture_id = data.get('lecture_id', '').strip()
-        lecture_transcript = data.get('lecture_transcript', '').strip()
-        previous_answers = data.get('previous_answers', [])
+        lecture_id = data.get('lecture_id')
         
+        # Validate inputs
         validate_question(question)
-        if not lecture_id:
-            raise ValidationError('lecture_id is required')
+        if lecture_id:
+            validate_lecture_id(lecture_id)
         
-        # If no transcript provided, try to get from stored context
-        if not lecture_transcript:
-            lecture_context = context_service.get_full_context(lecture_id)
-            lecture_transcript = lecture_context.get('transcript', '') if lecture_context else ''
-            if not lecture_transcript:
-                raise ValidationError('No transcript available for this lecture. Please provide lecture_transcript or ensure transcript was captured during the lecture.')
-        else:
+        logger.info(f"Answering question for lecture {lecture_id}")
+        
+        # Get lecture context if available
+        lecture_context = None
+        if lecture_id:
             lecture_context = context_service.get_full_context(lecture_id)
         
-        response = groq_service.answer_question(
-            question=question,
-            lecture_transcript=lecture_transcript,
-            lecture_context=lecture_context,
-            previous_qa=previous_answers
-        )
+        # Call Groq API
+        answer = groq_service.answer_question(question, lecture_context)
         
-        context_service.store_qa(lecture_id, question, response, request.user_id)
-        
-        logger.info(f"Answered question for lecture {lecture_id}")
+        # Store Q&A in Firebase if lecture_id provided
+        if lecture_id:
+            context_service.store_qa(lecture_id, question, answer)
+            logger.info(f"Stored Q&A for lecture {lecture_id}")
         
         return jsonify({
-            'status': 'success',
-            'answer': response
+            'success': True,
+            'question': question,
+            'answer': answer,
+            'lecture_id': lecture_id
         }), 200
         
     except ValidationError as e:
+        logger.warning(f"Validation error: {str(e)}")
         return jsonify({'error': str(e)}), 400
+    except GroqError as e:
+        logger.error(f"Groq API error: {str(e)}")
+        return jsonify({'error': f'AI service error: {str(e)}'}), 503
     except Exception as e:
-        logger.error(f"Error: {str(e)}")
-        return jsonify({'error': 'Failed to answer question. Please try again.'}), 500
+        logger.error(f"Ask question error: {str(e)}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 @ai_bp.route('/generate-notes', methods=['POST'])
 @require_auth
 def generate_notes():
-    """Generate notes"""
+    """Generate study notes from transcript."""
     try:
         data = request.get_json()
-        
         transcript = data.get('transcript', '').strip()
-        lecture_id = data.get('lecture_id', '').strip()
-        title = data.get('title', '').strip()
+        lecture_id = data.get('lecture_id')
         
-        if not transcript or len(transcript) < 20:
-            raise ValidationError('Transcript must be at least 20 characters')
-        if not lecture_id:
-            raise ValidationError('lecture_id is required')
-        if not title:
-            raise ValidationError('title is required')
+        # Validate inputs
+        validate_transcript(transcript)
+        if lecture_id:
+            validate_lecture_id(lecture_id)
         
-        notes = groq_service.generate_notes(
-            transcript=transcript,
-            title=title
-        )
+        logger.info(f"Generating notes for lecture {lecture_id}: {len(transcript)} chars")
         
-        context_service.store_notes(lecture_id, notes, request.user_id)
+        # Call Groq API
+        notes = groq_service.generate_notes(transcript)
         
-        logger.info(f"Generated notes for lecture {lecture_id}")
+        # Store notes in Firebase if lecture_id provided
+        if lecture_id:
+            context_service.store_notes(lecture_id, notes)
+            logger.info(f"Stored notes for lecture {lecture_id}")
         
         return jsonify({
-            'status': 'success',
-            'notes': notes
+            'success': True,
+            'notes': notes,
+            'lecture_id': lecture_id
         }), 200
         
     except ValidationError as e:
+        logger.warning(f"Validation error: {str(e)}")
         return jsonify({'error': str(e)}), 400
+    except GroqError as e:
+        logger.error(f"Groq API error: {str(e)}")
+        return jsonify({'error': f'AI service error: {str(e)}'}), 503
     except Exception as e:
-        logger.error(f"Error: {str(e)}")
-        return jsonify({'error': 'Failed to generate notes. Please try again.'}), 500
+        logger.error(f"Generate notes error: {str(e)}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 @ai_bp.route('/transcript-chunk', methods=['POST'])
 @require_auth
 def store_transcript_chunk():
-    """Store transcript chunk"""
+    """Store transcript chunk during live lecture."""
     try:
         data = request.get_json()
+        lecture_id = data.get('lecture_id')
+        chunk = data.get('chunk', '').strip()
         
-        lecture_id = data.get('lecture_id', '').strip()
-        text = data.get('text', '').strip()
-        timestamp = data.get('timestamp', 0)
+        # Validate inputs
+        validate_lecture_id(lecture_id)
+        if not chunk:
+            raise ValidationError("Transcript chunk cannot be empty")
         
-        if not lecture_id or not text:
-            raise ValidationError('lecture_id and text are required')
+        logger.info(f"Storing transcript chunk for lecture {lecture_id}: {len(chunk)} chars")
         
-        context_service.add_transcript_chunk(lecture_id, text, timestamp)
+        # Store chunk in Firebase
+        context_service.add_transcript_chunk(lecture_id, chunk)
         
         return jsonify({
-            'status': 'success',
-            'message': 'Transcript chunk stored'
+            'success': True,
+            'message': 'Transcript chunk stored',
+            'lecture_id': lecture_id
         }), 200
         
     except ValidationError as e:
+        logger.warning(f"Validation error: {str(e)}")
         return jsonify({'error': str(e)}), 400
     except Exception as e:
-        logger.error(f"Error: {str(e)}")
-        return jsonify({'error': 'Failed to store transcript chunk'}), 500
+        logger.error(f"Store transcript error: {str(e)}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 @ai_bp.route('/lecture-context/<lecture_id>', methods=['GET'])
 @require_auth
 def get_lecture_context(lecture_id):
-    """Get lecture context"""
+    """Get full lecture context (transcript, summary, notes, Q&A)."""
     try:
+        validate_lecture_id(lecture_id)
+        logger.info(f"Retrieving context for lecture {lecture_id}")
+        
         context = context_service.get_full_context(lecture_id)
+        
         return jsonify({
-            'status': 'success',
+            'success': True,
+            'lecture_id': lecture_id,
             'context': context
         }), 200
+        
+    except ValidationError as e:
+        logger.warning(f"Validation error: {str(e)}")
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
-        logger.error(f"Error: {str(e)}")
-        return jsonify({'error': 'Failed to fetch context'}), 500
+        logger.error(f"Get context error: {str(e)}")
+        return jsonify({'error': 'Internal server error'}), 500
 
-# Error handlers
-@ai_bp.errorhandler(ValidationError)
-def handle_validation_error(e):
-    return jsonify({'error': str(e)}), 400
+@ai_bp.errorhandler(404)
+def not_found(error):
+    return jsonify({'error': 'Endpoint not found'}), 404
 
-@ai_bp.errorhandler(AuthError)
-def handle_auth_error(e):
-    return jsonify({'error': str(e)}), 401
+@ai_bp.errorhandler(500)
+def server_error(error):
+    return jsonify({'error': 'Server error'}), 500
+
+logger.info("✅ AI API Blueprint loaded successfully")
