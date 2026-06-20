@@ -1,6 +1,6 @@
 /* ============================================================
-   LectureCast — listening.js
-   Student listening room: join WebRTC, volume, leave
+   LectureCast — listening.js (UPDATED)
+   Student listening room: WITH ENROLLMENT CHECK
    ============================================================ */
 
 var auth        = window.LectureCastFirebase.auth;
@@ -19,18 +19,17 @@ var ListeningScreen = {
   roomData:  null,
   _listeners: [],
   _attendanceId: null,
-  _isConnected: false,
 
   init: async function() {
-    if (typeof RoomsModule === 'undefined') {
-      Toast.error('RoomsModule not loaded. Please refresh the page.');
-      window.location.href = 'student-dashboard.html';
-      return;
-    }
     var params = new URLSearchParams(window.location.search);
     this.roomId = params.get('id') || params.get('code');
     if (!this.roomId) { window.location.href = 'student-dashboard.html'; return; }
 
+    // Get current user ID
+    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    if (!uid) { Toast.error('Please sign in first.'); window.location.href = 'login.html'; return; }
+
+    // If 6-char code, resolve to room
     if (this.roomId.length === 6) {
       var room = await RoomsModule.findRoomByCode(this.roomId);
       if (!room) { Toast.error('Room not found.'); window.location.href = 'student-dashboard.html'; return; }
@@ -48,46 +47,27 @@ var ListeningScreen = {
       }
     }
 
+    // ✅ NEW: CHECK ENROLLMENT BEFORE ALLOWING JOIN
+    console.log('[Access Control] Verifying enrollment...');
+    var isEnrolled = await EnrollmentManager.isEnrolled(uid, this.roomId);
+    
+    if (!isEnrolled) {
+      console.warn('[Access Control] Student NOT enrolled in this class');
+      Toast.error('You are not enrolled in this class. Contact your lecturer to enroll.');
+      setTimeout(function() {
+        window.location.href = 'student-dashboard.html';
+      }, 2000);
+      return;
+    }
+    
+    console.log('[Access Control] ✅ Enrollment verified. Proceeding...');
+
     this._updateUI();
+    await this._joinRoom();
     this._listenStudentCount();
     this._listenRoomStatus();
     this._bindUI();
     await this._recordAttendance();
-
-    // Mobile-friendly joining logic
-    var startBtn = document.getElementById('startListeningBtn');
-    if (startBtn) {
-        // Always show the button first to ensure user gesture
-        startBtn.classList.remove('hidden');
-        startBtn.addEventListener('click', async () => {
-            if (this._isConnected) return;
-            
-            setLoading(startBtn, true);
-            try {
-                // 1. Resume AudioContext (crucial for mobile)
-                if (window.AudioContext || window.webkitAudioContext) {
-                    const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
-                    if (tempCtx.state === 'suspended') await tempCtx.resume();
-                }
-                
-                // 2. Join the WebRTC room
-                await this._joinRoom();
-                
-                // 3. Update UI
-                this._isConnected = true;
-                startBtn.classList.add('hidden');
-                Toast.success('Audio connection established!');
-            } catch (err) {
-                console.error('[ListeningScreen] Start failed:', err);
-                Toast.error('Failed to start audio. Please try again.');
-            } finally {
-                setLoading(startBtn, false);
-            }
-        });
-    } else {
-        // Fallback if button is missing (shouldn't happen with new HTML)
-        await this._joinRoom();
-    }
   },
 
   _updateUI: function() {
@@ -100,6 +80,7 @@ var ListeningScreen = {
     s('roomCodeDisplay',       r.code || '');
     document.title = (r.courseCode || '') + ' — Listening';
 
+    // Store for Q&A and Notes pages
     sessionStorage.setItem('lc_active_room', JSON.stringify({
       id:          this.roomId,
       code:        r.code,
@@ -114,9 +95,9 @@ var ListeningScreen = {
     if (!uid) { Toast.error('Please sign in first.'); return; }
     try {
       await Listener.join(this.roomId, uid);
+      Toast.success('Joined! Audio will start playing.');
     } catch(err) {
-      console.error('Join error:', err);
-      throw err;
+      Toast.error('Could not connect: ' + (err.message || 'Check your connection.'));
     }
   },
 
@@ -139,6 +120,7 @@ var ListeningScreen = {
       if (isLive === false) {
         if (circle) circle.classList.add('paused');
         if (label)  label.textContent = 'ENDED';
+        Toast.info('The lecturer has ended this broadcast.');
       } else {
         if (circle) circle.classList.remove('paused');
         if (label)  label.textContent = 'LISTENING';
@@ -188,44 +170,66 @@ var ListeningScreen = {
   _recordAttendance: async function() {
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     if (!uid) return;
+
     try {
-      var ref = await db.collection(Collections.ATTENDANCE).add({
-        studentId:   uid,
-        studentName: _currentUser ? _currentUser.fullName : '',
-        roomId:      this.roomId,
-        courseCode:  this.roomData.courseCode  || '',
-        courseTitle: this.roomData.courseTitle || '',
-        university:  this.roomData.university  || '',
-        faculty:     this.roomData.faculty     || '',
-        department:  this.roomData.department  || '',
-        lecturerId:  this.roomData.lecturerId  || '',
-        joinedAt:    serverTimestamp(),
-        leftAt:      null,
-        durationSeconds: 0,
+      var attendSnap = await db
+        .collection(Collections.ATTENDANCE)
+        .where('studentId', '==', uid)
+        .where('roomId', '==', this.roomId)
+        .orderBy('joinedAt', 'desc')
+        .limit(1)
+        .get();
+
+      if (!attendSnap.empty && attendSnap.docs[0].data().leftAt === null) {
+        this._attendanceId = attendSnap.docs[0].id;
+        return;
+      }
+
+      var docRef = await db.collection(Collections.ATTENDANCE).add({
+        studentId: uid,
+        roomId:    this.roomId,
+        joinedAt:  serverTimestamp(),
+        leftAt:    null,
       });
-      this._attendanceId = ref.id;
-    } catch(e) { console.warn('Attendance record failed:', e); }
+
+      this._attendanceId = docRef.id;
+      console.log('Attendance recorded:', this._attendanceId);
+    } catch(e) {
+      console.warn('Attendance recording failed:', e);
+    }
   },
 
   _recordLeave: async function() {
     if (!this._attendanceId) return;
     try {
-      await db.collection(Collections.ATTENDANCE).doc(this._attendanceId).update({
-        leftAt: serverTimestamp(),
-      });
-    } catch(e) { console.warn('Leave record failed:', e); }
+      await db.collection(Collections.ATTENDANCE)
+        .doc(this._attendanceId)
+        .update({ leftAt: serverTimestamp() });
+    } catch(e) {
+      console.warn('Leave recording failed:', e);
+    }
   },
 
   _cleanup: function() {
-    this._listeners.forEach(function(l) { l.ref.off(l.event); });
+    this._listeners.forEach(function(item) {
+      if (item.ref && item.event) {
+        item.ref.off(item.event);
+      }
+    });
     this._listeners = [];
-    sessionStorage.removeItem('lc_active_room');
+  },
+
+  destroy: function() {
+    this._cleanup();
   },
 };
 
-document.addEventListener('DOMContentLoaded', function() { ListeningScreen.init(); });
-window.addEventListener('beforeunload', function() {
-  Listener.leave();
-  ListeningScreen._cleanup();
+document.addEventListener('DOMContentLoaded', function() {
+  ListeningScreen.init();
 });
+
+window.addEventListener('beforeunload', function() {
+  ListeningScreen.destroy();
+});
+
 window.ListeningScreen = ListeningScreen;
