@@ -1,16 +1,38 @@
 from flask import Blueprint, request, jsonify
-from services.groq import GroqService
-from services.lecture_context import LectureContextService
-from services.validators import validate_transcript, validate_question, validate_lecture_id
-from utils.errors import APIError, ValidationError, GroqError
-from utils.logger import logger
-from config import Config
+import sys
+import os
+
+# Fix import paths for Vercel
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+try:
+    from services.groq import GroqService
+    from services.lecture_context import LectureContextService
+    from services.validators import validate_transcript, validate_question, validate_lecture_id
+    from utils.errors import APIError, ValidationError, GroqError
+    from utils.logger import logger
+    from config import Config
+except ImportError as e:
+    print(f"Import error: {e}")
+    # Fallback for Vercel
+    from backend.services.groq import GroqService
+    from backend.services.lecture_context import LectureContextService
+    from backend.services.validators import validate_transcript, validate_question, validate_lecture_id
+    from backend.utils.errors import APIError, ValidationError, GroqError
+    from backend.utils.logger import logger
+    from backend.config import Config
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 
 # Initialize services
-groq_service = GroqService(Config.GROQ_API_KEY)
-context_service = LectureContextService()
+try:
+    groq_service = GroqService(Config.GROQ_API_KEY)
+    context_service = LectureContextService()
+    logger.info("✅ GroqService and LectureContextService initialized")
+except Exception as e:
+    logger.error(f"Failed to initialize services: {e}")
+    groq_service = None
+    context_service = None
 
 def require_auth(f):
     """Decorator to require Firebase auth token."""
@@ -27,6 +49,9 @@ def require_auth(f):
 def summarize():
     """Summarize lecture transcript."""
     try:
+        if not groq_service:
+            return jsonify({'error': 'AI service not initialized'}), 503
+            
         data = request.get_json()
         transcript = data.get('transcript', '').strip()
         lecture_id = data.get('lecture_id')
@@ -42,7 +67,7 @@ def summarize():
         summary = groq_service.summarize_lecture(transcript)
         
         # Store in Firebase if lecture_id provided
-        if lecture_id:
+        if lecture_id and context_service:
             context_service.store_summary(lecture_id, summary)
             logger.info(f"Stored summary for lecture {lecture_id}")
         
@@ -60,13 +85,16 @@ def summarize():
         return jsonify({'error': f'AI service error: {str(e)}'}), 503
     except Exception as e:
         logger.error(f"Summarize error: {str(e)}")
-        return jsonify({'error': 'Internal server error'}), 500
+        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
 
 @ai_bp.route('/ask-question', methods=['POST'])
 @require_auth
 def ask_question():
     """Answer student question."""
     try:
+        if not groq_service:
+            return jsonify({'error': 'AI service not initialized'}), 503
+            
         data = request.get_json()
         question = data.get('question', '').strip()
         lecture_id = data.get('lecture_id')
@@ -80,14 +108,14 @@ def ask_question():
         
         # Get lecture context if available
         lecture_context = None
-        if lecture_id:
+        if lecture_id and context_service:
             lecture_context = context_service.get_full_context(lecture_id)
         
         # Call Groq API
         answer = groq_service.answer_question(question, lecture_context)
         
         # Store Q&A in Firebase if lecture_id provided
-        if lecture_id:
+        if lecture_id and context_service:
             context_service.store_qa(lecture_id, question, answer)
             logger.info(f"Stored Q&A for lecture {lecture_id}")
         
@@ -106,13 +134,16 @@ def ask_question():
         return jsonify({'error': f'AI service error: {str(e)}'}), 503
     except Exception as e:
         logger.error(f"Ask question error: {str(e)}")
-        return jsonify({'error': 'Internal server error'}), 500
+        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
 
 @ai_bp.route('/generate-notes', methods=['POST'])
 @require_auth
 def generate_notes():
     """Generate study notes from transcript."""
     try:
+        if not groq_service:
+            return jsonify({'error': 'AI service not initialized'}), 503
+            
         data = request.get_json()
         transcript = data.get('transcript', '').strip()
         lecture_id = data.get('lecture_id')
@@ -128,7 +159,7 @@ def generate_notes():
         notes = groq_service.generate_notes(transcript)
         
         # Store notes in Firebase if lecture_id provided
-        if lecture_id:
+        if lecture_id and context_service:
             context_service.store_notes(lecture_id, notes)
             logger.info(f"Stored notes for lecture {lecture_id}")
         
@@ -146,13 +177,16 @@ def generate_notes():
         return jsonify({'error': f'AI service error: {str(e)}'}), 503
     except Exception as e:
         logger.error(f"Generate notes error: {str(e)}")
-        return jsonify({'error': 'Internal server error'}), 500
+        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
 
 @ai_bp.route('/transcript-chunk', methods=['POST'])
 @require_auth
 def store_transcript_chunk():
     """Store transcript chunk during live lecture."""
     try:
+        if not context_service:
+            return jsonify({'error': 'Database service not initialized'}), 503
+            
         data = request.get_json()
         lecture_id = data.get('lecture_id')
         chunk = data.get('chunk', '').strip()
@@ -178,13 +212,16 @@ def store_transcript_chunk():
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Store transcript error: {str(e)}")
-        return jsonify({'error': 'Internal server error'}), 500
+        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
 
 @ai_bp.route('/lecture-context/<lecture_id>', methods=['GET'])
 @require_auth
 def get_lecture_context(lecture_id):
     """Get full lecture context (transcript, summary, notes, Q&A)."""
     try:
+        if not context_service:
+            return jsonify({'error': 'Database service not initialized'}), 503
+            
         validate_lecture_id(lecture_id)
         logger.info(f"Retrieving context for lecture {lecture_id}")
         
@@ -201,7 +238,7 @@ def get_lecture_context(lecture_id):
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Get context error: {str(e)}")
-        return jsonify({'error': 'Internal server error'}), 500
+        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
 
 @ai_bp.errorhandler(404)
 def not_found(error):
