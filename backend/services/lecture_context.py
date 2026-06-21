@@ -11,33 +11,21 @@ class LectureContextService:
     def __init__(self):
         self.db = db.reference()
     
-    def add_transcript_chunk(self, lecture_id, text, timestamp):
-        """Store transcript chunk"""
+    def add_transcript_chunk(self, lecture_id, text, timestamp=None):
+        """Store transcript chunk using push() for better performance and reliability"""
         try:
             chunk_data = {
                 "text": text,
-                "timestamp": timestamp,
+                "timestamp": timestamp or datetime.now().timestamp(),
                 "added_at": datetime.now().isoformat()
             }
             
-            lecture_ref = self.db.child("lectures").child(lecture_id)
-            chunks_ref = lecture_ref.child("transcript_chunks")
-            
-            try:
-                existing = chunks_ref.get().val()
-                if existing is None:
-                    existing = []
-                elif not isinstance(existing, list):
-                    existing = [existing]
-            except:
-                existing = []
-            
-            existing.append(chunk_data)
-            chunks_ref.set(existing)
-            logger.info(f"Stored chunk for {lecture_id}")
+            # Use push() to add to the list without reading/writing the whole list
+            self.db.child("lectures").child(lecture_id).child("transcript_chunks").push(chunk_data)
+            logger.info(f"Stored chunk for {lecture_id} using push()")
             return True
         except Exception as e:
-            logger.error(f"Error storing chunk: {str(e)}")
+            logger.error(f"Error storing chunk for {lecture_id}: {str(e)}")
             raise APIError(f"Failed to store transcript chunk")
     
     def get_full_transcript(self, lecture_id):

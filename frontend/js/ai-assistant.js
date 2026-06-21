@@ -133,6 +133,12 @@ class AIAssistant {
             return;
         }
         try {
+            // Refresh token if needed
+            const user = firebase.auth().currentUser;
+            if (user) {
+                this.authToken = await user.getIdToken();
+            }
+
             await fetch(`${this.apiBaseUrl}/transcript-chunk`, {
                 method: 'POST',
                 headers: {
