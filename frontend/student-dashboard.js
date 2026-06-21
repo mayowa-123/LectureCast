@@ -1,6 +1,6 @@
 /* ============================================================
-   LectureCast — student-dashboard.js (UPDATED)
-   Real Firestore live room browse + ENROLLMENT CHECK
+   LectureCast — student-dashboard.js (FINAL)
+   Show ALL live rooms → Click Join → Ask for code → Verify → Enter
    ============================================================ */
 
 var auth = window.LectureCastFirebase.auth;
@@ -15,11 +15,9 @@ try {
 
 var StudentDashboard = {
   _unsubRooms: null,
-  filters: { university: '', faculty: '', department: '' },
+  _selectedRoom: null,
 
   init: function() {
-    var self = this;
-
     var role = _currentUser ? _currentUser.role : null;
     if (role && role !== 'student') {
       window.location.href = 'lecturer-dashboard.html';
@@ -27,9 +25,9 @@ var StudentDashboard = {
     }
 
     this._updateHero();
-    this._listenLiveEnrolledRooms(); // ✅ UPDATED: Now shows only enrolled + live
-    this._bindJoinCode();
-    this._bindFilters();
+    this._loadLiveRooms();
+    this._bindCodeInput();
+    this._bindCodeDialog();
     this._loadStreak();
   },
 
@@ -41,71 +39,39 @@ var StudentDashboard = {
     var greetEl = document.querySelector('.hero-greeting');
     if (heroEl)  heroEl.textContent  = name + ' 👋';
     if (greetEl) greetEl.textContent = greet + ',';
-
-    // Pre-fill filters from profile
-    if (_currentUser && _currentUser.university) {
-      this.filters.university = _currentUser.university;
-      this.filters.faculty    = _currentUser.faculty    || '';
-      this.filters.department = _currentUser.department || '';
-
-      var setF = function(id, val) {
-        var el = document.getElementById(id);
-        if (el && val) { el.textContent = val; el.classList.remove('placeholder'); }
-      };
-      setF('filterUniversityVal', _currentUser.university);
-      setF('filterFacultyVal',    _currentUser.faculty);
-      setF('filterDeptVal',       _currentUser.department);
-    }
   },
 
-  _listenLiveEnrolledRooms: function() {
+  /**
+   * Load all LIVE rooms
+   */
+  _loadLiveRooms: function() {
     var self = this;
     if (this._unsubRooms) this._unsubRooms();
 
-    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
-    if (!uid) {
-      console.error('No user ID found');
-      return;
-    }
+    console.log('[Dashboard] Loading all live rooms...');
 
-    console.log('[Dashboard] Loading enrolled classes for student:', uid);
+    this._unsubRooms = db.collection(Collections.ROOMS)
+      .where('status', '==', 'live')
+      .onSnapshot(function(snap) {
+        var rooms = snap.docs.map(function(doc) {
+          var data = doc.data();
+          data.id = doc.id;
+          return data;
+        });
 
-    // Get enrolled classes + filter by live status
-    var enrolledRooms = [];
-    
-    db.collectionGroup('enrollments')
-      .where('studentId', '==', uid)
-      .where('status', '==', 'active')
-      .onSnapshot(function(enrollmentSnap) {
+        console.log('[Dashboard] Found', rooms.length, 'live rooms');
+        self._renderRooms(rooms);
         
-        // Get room details for each enrollment
-        var roomPromises = enrollmentSnap.docs.map(function(doc) {
-          var roomRef = doc.ref.parent.parent; // Navigate to room
-          return roomRef.get().then(function(roomSnap) {
-            if (roomSnap.exists) {
-              var roomData = roomSnap.data();
-              roomData.id = roomSnap.id;
-              return roomData;
-            }
-            return null;
-          });
-        });
-
-        Promise.all(roomPromises).then(function(rooms) {
-          // Filter: only show LIVE rooms
-          var liveRooms = rooms.filter(function(r) {
-            return r && r.status === 'live';
-          });
-
-          console.log(`[Dashboard] Found ${liveRooms.length} live enrolled classes`);
-          self._renderRooms(liveRooms);
-          
-          var liveEl = document.getElementById('heroLiveNow');
-          if (liveEl) liveEl.textContent = liveRooms.length;
-        });
+        var liveEl = document.getElementById('heroLiveNow');
+        if (liveEl) liveEl.textContent = rooms.length;
+      }, function(err) {
+        console.warn('[Dashboard] Error loading rooms:', err);
       });
   },
 
+  /**
+   * Render all live rooms with JOIN button
+   */
   _renderRooms: function(rooms) {
     var container = document.getElementById('availableRoomsContainer');
     var empty     = document.getElementById('availableRoomsEmpty');
@@ -114,18 +80,172 @@ var StudentDashboard = {
     if (!rooms.length) {
       if (empty) {
         empty.classList.remove('hidden');
-        empty.querySelector('p').textContent = 'No live classes right now. Check "My Classes" to see all your enrolled courses.';
+        empty.querySelector('p').textContent = 'No live classes right now. Come back later!';
       }
-      container.querySelectorAll('.available-room-card').forEach(function(el) { el.remove(); });
+      container.querySelectorAll('[data-room-id]').forEach(function(el) { el.remove(); });
       return;
     }
+
     if (empty) empty.classList.add('hidden');
+
     container.innerHTML = rooms.map(function(r) {
-      return RoomsModule.renderAvailableRoomCard(r);
+      return `
+        <div data-room-id="${r.id}" class="available-room-card">
+          <div class="available-room-info">
+            <div class="available-room-code-title">${r.courseCode || 'Course'}</div>
+            <div class="available-room-name">${r.courseTitle || 'Untitled'}</div>
+            <div class="available-room-meta">${[r.university, r.faculty, r.department].filter(Boolean).join(' · ')}</div>
+            <div style="font-size:0.75rem;color:var(--text-muted);display:flex;align-items:center;gap:4px;margin-top:4px">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+              </svg>
+              ${r.studentCount || 0} students online
+            </div>
+          </div>
+          <div class="available-room-actions">
+            <span class="room-code">${r.code || ''}</span>
+            <button class="btn btn-primary btn-sm" onclick="StudentDashboard.askForCode('${r.id}', '${r.courseCode}', '${r.code}')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+              </svg>
+              Join
+            </button>
+          </div>
+        </div>
+      `;
     }).join('');
   },
 
-  _bindJoinCode: function() {
+  /**
+   * Show code verification dialog
+   */
+  askForCode: function(roomId, courseCode, correctCode) {
+    console.log('[Dashboard] Asking for code for room:', roomId);
+    
+    this._selectedRoom = {
+      id: roomId,
+      courseCode: courseCode,
+      code: correctCode
+    };
+
+    // Show dialog
+    var dialog = document.getElementById('codeVerifyDialog');
+    if (!dialog) {
+      console.error('Code dialog not found in HTML');
+      Toast.error('Dialog not found');
+      return;
+    }
+
+    // Update dialog content
+    var titleEl = dialog.querySelector('[data-dialog-room-name]');
+    if (titleEl) titleEl.textContent = courseCode;
+
+    // Clear input
+    var input = dialog.querySelector('[data-dialog-code-input]');
+    if (input) input.value = '';
+
+    // Show dialog
+    dialog.classList.remove('hidden');
+    dialog.classList.add('active');
+
+    // Focus input
+    setTimeout(function() {
+      if (input) input.focus();
+    }, 100);
+  },
+
+  /**
+   * Bind code dialog buttons
+   */
+  _bindCodeDialog: function() {
+    var self = this;
+    var dialog = document.getElementById('codeVerifyDialog');
+    if (!dialog) return;
+
+    // Verify button
+    var verifyBtn = dialog.querySelector('[data-dialog-verify-btn]');
+    if (verifyBtn) {
+      verifyBtn.addEventListener('click', function() {
+        self._verifyCode();
+      });
+    }
+
+    // Cancel button
+    var cancelBtn = dialog.querySelector('[data-dialog-cancel-btn]');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', function() {
+        self._closeCodeDialog();
+      });
+    }
+
+    // Input - Enter key
+    var input = dialog.querySelector('[data-dialog-code-input]');
+    if (input) {
+      input.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') self._verifyCode();
+        if (e.key === 'Escape') self._closeCodeDialog();
+      });
+      // Format input
+      input.addEventListener('input', function() {
+        input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      });
+    }
+
+    // Click outside to close
+    dialog.addEventListener('click', function(e) {
+      if (e.target === dialog) {
+        self._closeCodeDialog();
+      }
+    });
+  },
+
+  /**
+   * Verify the code entered
+   */
+  _verifyCode: function() {
+    var dialog = document.getElementById('codeVerifyDialog');
+    var input = dialog.querySelector('[data-dialog-code-input]');
+    var enteredCode = input ? input.value.trim().toUpperCase() : '';
+
+    if (!enteredCode) {
+      Toast.error('Please enter a code');
+      return;
+    }
+
+    console.log('[Verify] Checking code:', enteredCode);
+    console.log('[Verify] Expected code:', this._selectedRoom.code);
+
+    if (enteredCode === this._selectedRoom.code) {
+      console.log('[Verify] ✅ Code correct!');
+      Toast.success('Code verified! Joining class...');
+      
+      setTimeout(function() {
+        window.location.href = 'listening-room.html?id=' + StudentDashboard._selectedRoom.id;
+      }, 500);
+    } else {
+      console.log('[Verify] ❌ Code incorrect');
+      Toast.error('Wrong code. Try again.');
+      input.value = '';
+      input.focus();
+    }
+  },
+
+  /**
+   * Close code dialog
+   */
+  _closeCodeDialog: function() {
+    var dialog = document.getElementById('codeVerifyDialog');
+    if (dialog) {
+      dialog.classList.remove('active');
+      dialog.classList.add('hidden');
+    }
+    this._selectedRoom = null;
+  },
+
+  /**
+   * Bind top code entry (dashboard)
+   */
+  _bindCodeInput: function() {
     var self  = this;
     var input = document.getElementById('joinCodeInput');
     var btn   = document.getElementById('joinCodeBtn');
@@ -138,21 +258,19 @@ var StudentDashboard = {
         if (e.key === 'Enter') self._joinByCode();
       });
     }
+
     if (btn) btn.addEventListener('click', function() { self._joinByCode(); });
   },
 
+  /**
+   * Join using top code input
+   */
   _joinByCode: async function() {
     var input = document.getElementById('joinCodeInput');
     var code  = input ? input.value.trim().toUpperCase() : '';
 
     if (!code || code.length !== 6) {
-      Toast.error('Please enter a valid 6-character room code.');
-      return;
-    }
-
-    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
-    if (!uid) {
-      Toast.error('Please sign in first.');
+      Toast.error('Please enter a valid 6-character code.');
       return;
     }
 
@@ -160,52 +278,36 @@ var StudentDashboard = {
     setLoading(btn, true);
 
     try {
-      // ✅ NEW: Use enrollment system instead of direct join
-      console.log('[Join Code] Attempting to enroll with code:', code);
+      console.log('[JoinCode] Finding room with code:', code);
       
-      var result = await EnrollmentManager.enrollByCode(uid, code);
+      var room = await RoomsModule.findRoomByCode(code);
       
-      if (result.success) {
-        Toast.success('Enrolled successfully! Joining class...');
-        setTimeout(function() {
-          window.location.href = 'listening-room.html?id=' + result.roomId;
-        }, 500);
+      if (!room) {
+        Toast.error('Room code not found. Check the code and try again.');
+        setLoading(btn, false);
+        return;
       }
+
+      console.log('[JoinCode] ✅ Found room:', room.id);
+      Toast.success('Code found! Joining class...');
+      
+      input.value = '';
+      setLoading(btn, false);
+
+      setTimeout(function() {
+        window.location.href = 'listening-room.html?id=' + room.id;
+      }, 500);
+
     } catch(err) {
-      console.error('[Join Code] Error:', err);
-      Toast.error(err.message || 'Could not find or join class. Check the code and try again.');
+      console.error('[JoinCode] Error:', err);
+      Toast.error('Error: ' + (err.message || 'Could not find room'));
       setLoading(btn, false);
     }
   },
 
-  joinRoom: async function(roomId) {
-    if (!roomId) return;
-    
-    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
-    if (!uid) {
-      Toast.error('Please sign in first.');
-      return;
-    }
-
-    // Check enrollment before joining
-    var isEnrolled = await EnrollmentManager.isEnrolled(uid, roomId);
-    if (!isEnrolled) {
-      Toast.error('You are not enrolled in this class.');
-      return;
-    }
-
-    window.location.href = 'listening-room.html?id=' + roomId;
-  },
-
-  _bindFilters: function() {
-    ['filterUniversity','filterFaculty','filterDept'].forEach(function(id) {
-      var el = document.getElementById(id);
-      if (el) el.addEventListener('click', function() {
-        Toast.info('Filter coming soon.');
-      });
-    });
-  },
-
+  /**
+   * Load attendance streak
+   */
   _loadStreak: async function() {
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     if (!uid) return;
@@ -244,7 +346,7 @@ var StudentDashboard = {
       if (classTodayEl) classTodayEl.textContent = todayCount;
 
     } catch(e) {
-      console.warn('Streak load failed:', e);
+      console.warn('[Streak] Load failed:', e);
     }
   },
 
