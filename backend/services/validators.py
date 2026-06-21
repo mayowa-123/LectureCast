@@ -6,7 +6,7 @@ def validate_transcript(transcript):
     if not transcript or not isinstance(transcript, str):
         raise ValidationError("Transcript must be a non-empty string")
     if len(transcript) < 10:
-        raise ValidationError("Transcript must be at least 10 characters")
+        raise ValidationError("Transcript not available yet. Please speak more to generate content!")
     if len(transcript) > 50000:
         raise ValidationError("Transcript exceeds maximum length")
     return True

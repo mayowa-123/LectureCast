@@ -88,7 +88,7 @@ class SpeechToText {
     }
     
     async persistTranscriptChunk(text) {
-        if (!this.lectureId || !this.authToken || !text.trim()) {
+        if (!this.lectureId || !text.trim()) {
             return;
         }
         
@@ -100,21 +100,26 @@ class SpeechToText {
         this.lastChunkTime = now;
         
         try {
-            const response = await fetch('/api/ai/transcript-chunk', {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${this.authToken}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    lecture_id: this.lectureId,
-                    chunk: text.trim(),
-                    timestamp: now
-                })
-            });
-            
-            if (!response.ok) {
-                console.warn('Failed to persist transcript chunk:', response.status);
+            // Use AIAssistant to store chunk if available, otherwise fallback to direct fetch
+            if (window.aiAssistant) {
+                await window.aiAssistant.storeTranscriptChunk(text.trim(), now);
+            } else {
+                const response = await fetch('/api/ai/transcript-chunk', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${this.authToken}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        lecture_id: this.lectureId,
+                        chunk: text.trim(),
+                        timestamp: now
+                    })
+                });
+                
+                if (!response.ok) {
+                    console.warn('Failed to persist transcript chunk:', response.status);
+                }
             }
         } catch (error) {
             console.error('Error persisting transcript chunk:', error);

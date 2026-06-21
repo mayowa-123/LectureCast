@@ -24,15 +24,34 @@ except ImportError as e:
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 
-# Initialize services
-try:
-    groq_service = GroqService(Config.GROQ_API_KEY)
-    context_service = LectureContextService()
-    logger.info("✅ GroqService and LectureContextService initialized")
-except Exception as e:
-    logger.error(f"Failed to initialize services: {e}")
-    groq_service = None
-    context_service = None
+# Global service instances
+_groq_service = None
+_context_service = None
+
+def get_groq_service():
+    """Lazy initialize GroqService."""
+    global _groq_service
+    if _groq_service is None:
+        try:
+            if not Config.GROQ_API_KEY:
+                logger.error("GROQ_API_KEY is missing in Config")
+                return None
+            _groq_service = GroqService(Config.GROQ_API_KEY)
+            logger.info("✅ GroqService initialized")
+        except Exception as e:
+            logger.error(f"Failed to initialize GroqService: {e}")
+    return _groq_service
+
+def get_context_service():
+    """Lazy initialize LectureContextService."""
+    global _context_service
+    if _context_service is None:
+        try:
+            _context_service = LectureContextService()
+            logger.info("✅ LectureContextService initialized")
+        except Exception as e:
+            logger.error(f"Failed to initialize LectureContextService: {e}")
+    return _context_service
 
 def require_auth(f):
     """Decorator to require Firebase auth token."""
@@ -49,12 +68,19 @@ def require_auth(f):
 def summarize():
     """Summarize lecture transcript."""
     try:
+        groq_service = get_groq_service()
         if not groq_service:
             return jsonify({'error': 'AI service not initialized'}), 503
             
         data = request.get_json()
         transcript = data.get('transcript', '').strip()
         lecture_id = data.get('lecture_id')
+        
+        # If transcript is missing, try to get it from Firebase
+        context_service = get_context_service()
+        if not transcript and lecture_id and context_service:
+            logger.info(f"Transcript missing in request, fetching from Firebase for {lecture_id}")
+            transcript = context_service.get_full_transcript(lecture_id)
         
         # Validate inputs
         validate_transcript(transcript)
@@ -67,6 +93,7 @@ def summarize():
         summary = groq_service.summarize_lecture(transcript)
         
         # Store in Firebase if lecture_id provided
+        context_service = get_context_service()
         if lecture_id and context_service:
             context_service.store_summary(lecture_id, summary)
             logger.info(f"Stored summary for lecture {lecture_id}")
@@ -92,6 +119,7 @@ def summarize():
 def ask_question():
     """Answer student question."""
     try:
+        groq_service = get_groq_service()
         if not groq_service:
             return jsonify({'error': 'AI service not initialized'}), 503
             
@@ -108,6 +136,7 @@ def ask_question():
         
         # Get lecture context if available
         lecture_context = None
+        context_service = get_context_service()
         if lecture_id and context_service:
             lecture_context = context_service.get_full_context(lecture_id)
         
@@ -115,6 +144,7 @@ def ask_question():
         answer = groq_service.answer_question(question, lecture_context)
         
         # Store Q&A in Firebase if lecture_id provided
+        context_service = get_context_service()
         if lecture_id and context_service:
             context_service.store_qa(lecture_id, question, answer)
             logger.info(f"Stored Q&A for lecture {lecture_id}")
@@ -141,12 +171,19 @@ def ask_question():
 def generate_notes():
     """Generate study notes from transcript."""
     try:
+        groq_service = get_groq_service()
         if not groq_service:
             return jsonify({'error': 'AI service not initialized'}), 503
             
         data = request.get_json()
         transcript = data.get('transcript', '').strip()
         lecture_id = data.get('lecture_id')
+        
+        # If transcript is missing, try to get it from Firebase
+        context_service = get_context_service()
+        if not transcript and lecture_id and context_service:
+            logger.info(f"Transcript missing in request, fetching from Firebase for {lecture_id}")
+            transcript = context_service.get_full_transcript(lecture_id)
         
         # Validate inputs
         validate_transcript(transcript)
@@ -159,6 +196,7 @@ def generate_notes():
         notes = groq_service.generate_notes(transcript)
         
         # Store notes in Firebase if lecture_id provided
+        context_service = get_context_service()
         if lecture_id and context_service:
             context_service.store_notes(lecture_id, notes)
             logger.info(f"Stored notes for lecture {lecture_id}")
@@ -184,6 +222,7 @@ def generate_notes():
 def store_transcript_chunk():
     """Store transcript chunk during live lecture."""
     try:
+        context_service = get_context_service()
         if not context_service:
             return jsonify({'error': 'Database service not initialized'}), 503
             
@@ -219,6 +258,7 @@ def store_transcript_chunk():
 def get_lecture_context(lecture_id):
     """Get full lecture context (transcript, summary, notes, Q&A)."""
     try:
+        context_service = get_context_service()
         if not context_service:
             return jsonify({'error': 'Database service not initialized'}), 503
             

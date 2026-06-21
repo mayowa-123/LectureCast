@@ -132,6 +132,10 @@ class AIAssistant {
     }
     
     async storeTranscriptChunk(text, timestamp) {
+        if (!this.lectureId) {
+            console.warn('Cannot store transcript chunk: No lectureId set');
+            return;
+        }
         try {
             await fetch(`${this.apiBaseUrl}/transcript-chunk`, {
                 method: 'POST',
@@ -141,7 +145,7 @@ class AIAssistant {
                 },
                 body: JSON.stringify({
                     lecture_id: this.lectureId,
-                    text: text,
+                    chunk: text,
                     timestamp: timestamp
                 })
             });
