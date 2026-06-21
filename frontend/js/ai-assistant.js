@@ -16,9 +16,7 @@ class AIAssistant {
     }
     
     async summarizeLecture(transcript, context = null) {
-        if (!transcript || transcript.length < 10) {
-            throw new Error('Transcript too short');
-        }
+        // We let the backend handle the check since it can fetch from Firebase if local is empty
         
         if (this.isProcessing) return;
         this.isProcessing = true;
@@ -92,9 +90,7 @@ class AIAssistant {
     }
     
     async generateNotes(transcript, title) {
-        if (!transcript || transcript.length < 20) {
-            throw new Error('Transcript too short for notes');
-        }
+        // We let the backend handle the check since it can fetch from Firebase if local is empty
         
         if (this.isProcessing) return;
         this.isProcessing = true;
