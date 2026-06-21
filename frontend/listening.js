@@ -1,6 +1,6 @@
 /* ============================================================
-   LectureCast — listening.js (UPDATED)
-   Student listening room: WITH ENROLLMENT CHECK
+   LectureCast — listening.js (SIMPLIFIED)
+   Code-based direct access (NO ENROLLMENT CHECK)
    ============================================================ */
 
 var auth        = window.LectureCastFirebase.auth;
@@ -31,36 +31,37 @@ var ListeningScreen = {
 
     // If 6-char code, resolve to room
     if (this.roomId.length === 6) {
+      console.log('[Listening] Resolving code:', this.roomId);
       var room = await RoomsModule.findRoomByCode(this.roomId);
-      if (!room) { Toast.error('Room not found.'); window.location.href = 'student-dashboard.html'; return; }
+      if (!room) { 
+        Toast.error('Room code not found.'); 
+        window.location.href = 'student-dashboard.html'; 
+        return; 
+      }
       this.roomId   = room.id;
       this.roomData = room;
+      console.log('[Listening] ✅ Code resolved to room:', this.roomId);
     } else {
+      // Direct room ID
       try {
         var snap = await db.collection(Collections.ROOMS).doc(this.roomId).get();
-        if (!snap.exists) { Toast.error('Room not found.'); window.location.href = 'student-dashboard.html'; return; }
+        if (!snap.exists) { 
+          Toast.error('Room not found.'); 
+          window.location.href = 'student-dashboard.html'; 
+          return; 
+        }
         this.roomData = snap.data();
+        console.log('[Listening] ✅ Room found by ID:', this.roomId);
       } catch(e) {
         Toast.error('Could not load room.');
+        console.error('[Listening] Error:', e);
         window.location.href = 'student-dashboard.html';
         return;
       }
     }
 
-    // ✅ NEW: CHECK ENROLLMENT BEFORE ALLOWING JOIN
-    console.log('[Access Control] Verifying enrollment...');
-    var isEnrolled = await EnrollmentManager.isEnrolled(uid, this.roomId);
-    
-    if (!isEnrolled) {
-      console.warn('[Access Control] Student NOT enrolled in this class');
-      Toast.error('You are not enrolled in this class. Contact your lecturer to enroll.');
-      setTimeout(function() {
-        window.location.href = 'student-dashboard.html';
-      }, 2000);
-      return;
-    }
-    
-    console.log('[Access Control] ✅ Enrollment verified. Proceeding...');
+    // ✅ REMOVED: No enrollment check - code access is enough!
+    console.log('[Listening] Access granted via code. Proceeding...');
 
     this._updateUI();
     await this._joinRoom();
@@ -193,9 +194,9 @@ var ListeningScreen = {
       });
 
       this._attendanceId = docRef.id;
-      console.log('Attendance recorded:', this._attendanceId);
+      console.log('[Attendance] Recorded:', this._attendanceId);
     } catch(e) {
-      console.warn('Attendance recording failed:', e);
+      console.warn('[Attendance] Recording failed:', e);
     }
   },
 
@@ -206,7 +207,7 @@ var ListeningScreen = {
         .doc(this._attendanceId)
         .update({ leftAt: serverTimestamp() });
     } catch(e) {
-      console.warn('Leave recording failed:', e);
+      console.warn('[Attendance] Leave recording failed:', e);
     }
   },
 
