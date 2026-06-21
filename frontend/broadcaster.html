@@ -302,13 +302,17 @@
       showAiLoading('Summarizing lecture...');
       try {
         const summary = await aiAssistant.summarizeLecture(speechToText.transcript);
+        if (!summary) {
+          Toast.error('AI could not generate a summary. Try speaking more!');
+          return;
+        }
         const html = `
-          <h3>${summary.topic}</h3>
-          <p>${summary.summary}</p>
+          <h3>${summary.topic || 'Lecture Summary'}</h3>
+          <p>${summary.summary || ''}</p>
           <strong>Key Points:</strong>
-          <ul>${summary.key_points.map(p => `<li>${p}</li>`).join('')}</ul>
+          <ul>${(summary.key_points || []).map(p => `<li>${p}</li>`).join('')}</ul>
         `;
-        showAiResult('Lecture Summary', html, summary.summary);
+        showAiResult('Lecture Summary', html, summary.summary || '');
       } catch (err) {
         Toast.error(err.message);
       } finally {
@@ -322,6 +326,10 @@
       try {
         const title = document.getElementById('barCourseName').textContent || 'Lecture Notes';
         const notes = await aiAssistant.generateNotes(speechToText.transcript, title);
+        if (!notes) {
+          Toast.error('AI could not generate notes. Try speaking more!');
+          return;
+        }
         showAiResult('AI Study Notes', `<div style="white-space: pre-wrap;">${notes}</div>`, notes);
       } catch (err) {
         Toast.error(err.message);

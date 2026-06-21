@@ -41,20 +41,38 @@ class LectureContextService:
             raise APIError(f"Failed to store transcript chunk")
     
     def get_full_transcript(self, lecture_id):
-        """Get complete transcript"""
+        """Get complete transcript from Firebase (handles lists or dicts)"""
         try:
             chunks_ref = self.db.child("lectures").child(lecture_id).child("transcript_chunks")
             chunks_data = chunks_ref.get().val()
             
             if not chunks_data:
+                logger.warning(f"No transcript chunks found for lecture {lecture_id}")
                 return ""
             
-            if not isinstance(chunks_data, list):
-                chunks_data = [chunks_data]
+            # If Firebase returns a dict (common when keys are numeric strings), convert to list
+            if isinstance(chunks_data, dict):
+                # Sort by key if they are timestamps or indices
+                sorted_keys = sorted(chunks_data.keys())
+                chunks_list = [chunks_data[k] for k in sorted_keys]
+            elif isinstance(chunks_data, list):
+                chunks_list = chunks_data
+            else:
+                chunks_list = [chunks_data]
             
-            transcript = " ".join([chunk.get("text", "") for chunk in chunks_data])
+            # Extract text from each chunk (handles chunks being strings or dicts)
+            texts = []
+            for chunk in chunks_list:
+                if isinstance(chunk, dict):
+                    texts.append(chunk.get("text") or chunk.get("chunk") or "")
+                elif isinstance(chunk, str):
+                    texts.append(chunk)
+            
+            transcript = " ".join([t for t in texts if t]).strip()
+            logger.info(f"Retrieved full transcript for {lecture_id}: {len(transcript)} chars")
             return transcript
-        except:
+        except Exception as e:
+            logger.error(f"Error retrieving transcript for {lecture_id}: {str(e)}")
             return ""
     
     def store_summary(self, lecture_id, summary, user_id=None):
