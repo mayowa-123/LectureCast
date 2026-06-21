@@ -108,7 +108,7 @@ class SpeechToText {
                 },
                 body: JSON.stringify({
                     lecture_id: this.lectureId,
-                    text: text.trim(),
+                    chunk: text.trim(),
                     timestamp: now
                 })
             });
