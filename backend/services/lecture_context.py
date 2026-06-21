@@ -57,7 +57,7 @@ class LectureContextService:
         except:
             return ""
     
-    def store_summary(self, lecture_id, summary, user_id):
+    def store_summary(self, lecture_id, summary, user_id=None):
         """Store summary"""
         try:
             summary_data = {
@@ -80,11 +80,11 @@ class LectureContextService:
         except:
             return None
     
-    def store_notes(self, lecture_id, notes, user_id):
+    def store_notes(self, lecture_id, notes, user_id=None):
         """Store notes"""
         try:
             notes_data = {
-                **notes,
+                "content": notes,
                 "generated_by": user_id,
                 "generated_at": datetime.now().isoformat()
             }
@@ -103,7 +103,7 @@ class LectureContextService:
         except:
             return None
     
-    def store_qa(self, lecture_id, question, answer_response, user_id):
+    def store_qa(self, lecture_id, question, answer_response, user_id=None):
         """Store Q&A"""
         try:
             qa_entry = {

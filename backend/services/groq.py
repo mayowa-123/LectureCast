@@ -22,18 +22,12 @@ class GroqService:
         if not transcript or not transcript.strip():
             raise GroqError("Transcript cannot be empty")
         
-        prompt = f"""You are an expert lecture summarizer. Analyze this lecture transcript and provide a response in JSON format with these fields:
-- topic: (one-line title)
-- summary: (3-5 key points as a string)
-- concepts: (important terms and definitions as a string)
-- examples: (real-world applications as a string)
-- takeaways: (what students should remember as a string)
-- key_points: (list of 3-5 key points)
+        prompt = f"""Analyze this lecture transcript and return a JSON object with:
+- "topic": "Short title",
+- "summary": "Brief 2-sentence summary",
+- "key_points": ["Point 1", "Point 2", "Point 3"]
 
-Lecture Transcript:
-{transcript}
-
-Return only valid JSON."""
+Transcript: {transcript[:4000]}"""
         
         result = self._call_api([
             {"role": "user", "content": prompt}
@@ -47,10 +41,20 @@ Return only valid JSON."""
             elif "```" in result:
                 clean_result = result.split("```")[1].split("```")[0].strip()
             
-            data = json.loads(clean_result)
+            try:
+                data = json.loads(clean_result)
+            except:
+                # If nested JSON parsing fails, try to extract anything that looks like JSON
+                import re
+                match = re.search(r'\{.*\}', clean_result, re.DOTALL)
+                if match:
+                    data = json.loads(match.group())
+                else:
+                    raise ValueError("No JSON found")
+
             # Ensure key_points exists for frontend compatibility
-            if "key_points" not in data:
-                data["key_points"] = [data.get("topic", "Key Point")]
+            if "key_points" not in data or not isinstance(data["key_points"], list):
+                data["key_points"] = [data.get("summary", "Key Point")]
             return data
         except Exception as e:
             logger.error(f"JSON parsing failed: {e}")
@@ -76,17 +80,9 @@ Return only valid JSON."""
         else:
             context_text = lecture_context or "No lecture context available"
 
-        prompt = f"""Based on this lecture context, answer the student's question accurately and concisely:
-
-Lecture Context:
-{context_text}
-
-Student Question: {question}
-
-Provide a clear answer focused on the lecture material. Return a JSON object with:
-- answer: (the response text)
-- confidence: (0-1 score)
-- sources: (list of key terms from the context used)"""
+        prompt = f"""Context: {context_text[:3000]}
+Question: {question}
+Answer as JSON: {{"answer": "...", "confidence": 0.9, "sources": []}}"""
         
         result = self._call_api([
             {"role": "user", "content": prompt}
@@ -111,19 +107,13 @@ Provide a clear answer focused on the lecture material. Return a JSON object wit
         if not transcript or not transcript.strip():
             raise GroqError("Transcript cannot be empty")
         
-        prompt = f"""Create comprehensive study notes from this lecture. Return as JSON with fields:
-- title: (topic name)
-- overview: (brief overview)
-- main_points: (main points as a string, numbered)
-- definitions: (important definitions as a string)
-- examples: (examples as a string)
-- review_questions: (3-5 review questions as a string)
-- key_takeaways: (key takeaways as a string)
+        prompt = f"""Create study notes from this transcript. Return JSON with:
+- "title": "Topic",
+- "overview": "1 sentence",
+- "main_points": "Bullet points",
+- "key_takeaways": "Summary"
 
-Lecture Transcript:
-{transcript}
-
-Return only valid JSON."""
+Transcript: {transcript[:4000]}"""
         
         result = self._call_api([
             {"role": "user", "content": prompt}
@@ -141,16 +131,13 @@ Return only valid JSON."""
             formatted_notes = f"# {data.get('title', 'Lecture Notes')}\n\n"
             formatted_notes += f"## Overview\n{data.get('overview', '')}\n\n"
             formatted_notes += f"## Main Points\n{data.get('main_points', '')}\n\n"
-            formatted_notes += f"## Definitions\n{data.get('definitions', '')}\n\n"
-            formatted_notes += f"## Examples\n{data.get('examples', '')}\n\n"
-            formatted_notes += f"## Review Questions\n{data.get('review_questions', '')}\n\n"
             formatted_notes += f"## Key Takeaways\n{data.get('key_takeaways', '')}"
             
             return formatted_notes
         except:
             return result
     
-    def _call_api(self, messages, max_tokens=1500):
+    def _call_api(self, messages, max_tokens=1000):
         """Call Groq API directly."""
         headers = {
             "Content-Type": "application/json",
@@ -161,19 +148,22 @@ Return only valid JSON."""
             "model": self.MODEL,
             "messages": messages,
             "max_tokens": max_tokens,
-            "temperature": 0.7
+            "temperature": 0.5, # Lower temperature for faster/more stable output
+            "stream": False
         }
         
         logger.info(f"Calling Groq API with model: {self.MODEL}")
         
-        for attempt in range(3):
+        # Vercel Free Tier timeout is 10s. We need to be very fast.
+        # We'll reduce retries and timeout to fit within Vercel's limits.
+        for attempt in range(2):
             try:
-                logger.info(f"Groq API attempt {attempt + 1}/3")
+                logger.info(f"Groq API attempt {attempt + 1}/2")
                 response = requests.post(
                     self.API_URL,
                     headers=headers,
                     json=payload,
-                    timeout=45
+                    timeout=8 # Keep it under 10s for Vercel
                 )
                 
                 logger.info(f"Groq API response status: {response.status_code}")

@@ -298,10 +298,7 @@
     };
 
     summarizeBtn.addEventListener('click', async () => {
-      if (!speechToText.transcript) {
-        Toast.error('No transcript available yet. Speak more!');
-        return;
-      }
+      // Even if local transcript is empty, the backend can now fetch it from Firebase
       showAiLoading('Summarizing lecture...');
       try {
         const summary = await aiAssistant.summarizeLecture(speechToText.transcript);
@@ -320,10 +317,7 @@
     });
 
     notesBtn.addEventListener('click', async () => {
-      if (!speechToText.transcript) {
-        Toast.error('No transcript available yet.');
-        return;
-      }
+      // Even if local transcript is empty, the backend can now fetch it from Firebase
       showAiLoading('Generating study notes...');
       try {
         const title = document.getElementById('barCourseName').textContent || 'Lecture Notes';
