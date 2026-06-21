@@ -229,6 +229,7 @@ def store_transcript_chunk():
         data = request.get_json()
         lecture_id = data.get('lecture_id')
         chunk = data.get('chunk', '').strip()
+        timestamp = data.get('timestamp')
         
         # Validate inputs
         validate_lecture_id(lecture_id)
@@ -238,7 +239,7 @@ def store_transcript_chunk():
         logger.info(f"Storing transcript chunk for lecture {lecture_id}: {len(chunk)} chars")
         
         # Store chunk in Firebase
-        context_service.add_transcript_chunk(lecture_id, chunk)
+        context_service.add_transcript_chunk(lecture_id, chunk, timestamp)
         
         return jsonify({
             'success': True,
