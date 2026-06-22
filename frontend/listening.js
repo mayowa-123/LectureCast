@@ -1,6 +1,6 @@
 /* ============================================================
-   LectureCast — listening.js (SIMPLIFIED)
-   Code-based direct access (NO ENROLLMENT CHECK)
+   LectureCast — listening.js (WITH ATTENDANCE PANEL)
+   Lecturer can see all students currently in class
    ============================================================ */
 
 var auth        = window.LectureCastFirebase.auth;
@@ -19,17 +19,17 @@ var ListeningScreen = {
   roomData:  null,
   _listeners: [],
   _attendanceId: null,
+  _isLecturer: false,
+  _unsubAttendance: null,
 
   init: async function() {
     var params = new URLSearchParams(window.location.search);
     this.roomId = params.get('id') || params.get('code');
     if (!this.roomId) { window.location.href = 'student-dashboard.html'; return; }
 
-    // Get current user ID
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     if (!uid) { Toast.error('Please sign in first.'); window.location.href = 'login.html'; return; }
 
-    // If 6-char code, resolve to room
     if (this.roomId.length === 6) {
       console.log('[Listening] Resolving code:', this.roomId);
       var room = await RoomsModule.findRoomByCode(this.roomId);
@@ -42,7 +42,6 @@ var ListeningScreen = {
       this.roomData = room;
       console.log('[Listening] ✅ Code resolved to room:', this.roomId);
     } else {
-      // Direct room ID
       try {
         var snap = await db.collection(Collections.ROOMS).doc(this.roomId).get();
         if (!snap.exists) { 
@@ -60,8 +59,9 @@ var ListeningScreen = {
       }
     }
 
-    // ✅ REMOVED: No enrollment check - code access is enough!
-    console.log('[Listening] Access granted via code. Proceeding...');
+    // Check if current user is the lecturer
+    this._isLecturer = (this.roomData.lecturerId === uid);
+    console.log('[Listening] Is lecturer:', this._isLecturer);
 
     this._updateUI();
     await this._joinRoom();
@@ -69,6 +69,11 @@ var ListeningScreen = {
     this._listenRoomStatus();
     this._bindUI();
     await this._recordAttendance();
+    
+    // If lecturer, show attendance panel
+    if (this._isLecturer) {
+      this._setupAttendancePanel();
+    }
   },
 
   _updateUI: function() {
@@ -81,7 +86,6 @@ var ListeningScreen = {
     s('roomCodeDisplay',       r.code || '');
     document.title = (r.courseCode || '') + ' — Listening';
 
-    // Store for Q&A and Notes pages
     sessionStorage.setItem('lc_active_room', JSON.stringify({
       id:          this.roomId,
       code:        r.code,
@@ -211,6 +215,93 @@ var ListeningScreen = {
     }
   },
 
+  // ========== ATTENDANCE PANEL FOR LECTURER ==========
+  _setupAttendancePanel: function() {
+    var self = this;
+    console.log('[Attendance] Setting up attendance panel for lecturer');
+
+    if (this._unsubAttendance) this._unsubAttendance();
+
+    // Listen to all students in this room currently
+    this._unsubAttendance = db.collection(Collections.ATTENDANCE)
+      .where('roomId', '==', this.roomId)
+      .where('leftAt', '==', null)
+      .onSnapshot(function(snap) {
+        var students = snap.docs.map(function(doc) {
+          var data = doc.data();
+          data.id = doc.id;
+          return data;
+        });
+
+        console.log('[Attendance] Found', students.length, 'active students');
+        self._renderAttendancePanel(students);
+      }, function(err) {
+        console.warn('[Attendance] Error:', err);
+      });
+  },
+
+  _renderAttendancePanel: async function(attendanceRecords) {
+    var container = document.getElementById('attendancePanelList');
+    if (!container) {
+      console.warn('[Attendance] Panel list container not found');
+      return;
+    }
+
+    if (!attendanceRecords.length) {
+      container.innerHTML = '<div style="padding: 12px; text-align: center; color: var(--text-muted); font-size: 14px;">No students in class yet</div>';
+      return;
+    }
+
+    // Get student details for each attendance record
+    var studentPromises = attendanceRecords.map(async function(record) {
+      try {
+        var studentSnap = await db.collection(Collections.USERS).doc(record.studentId).get();
+        var studentData = studentSnap.exists ? studentSnap.data() : { fullName: 'Unknown', studentId: record.studentId };
+        
+        var joinedTime = record.joinedAt && record.joinedAt.toDate ? record.joinedAt.toDate() : new Date();
+        var joinedStr = joinedTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+        return {
+          name: studentData.fullName || 'Unknown',
+          studentId: studentData.studentId || record.studentId,
+          uid: record.studentId,
+          joinedAt: joinedStr
+        };
+      } catch(err) {
+        console.warn('[Attendance] Error loading student:', err);
+        return {
+          name: 'Unknown',
+          studentId: record.studentId,
+          uid: record.studentId,
+          joinedAt: 'N/A'
+        };
+      }
+    });
+
+    var students = await Promise.all(studentPromises);
+
+    container.innerHTML = students.map(function(student) {
+      return `
+        <div style="
+          padding: 12px;
+          border-bottom: 1px solid var(--surface-2);
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        ">
+          <div>
+            <div style="font-weight: 600; font-size: 14px;">${student.name}</div>
+            <div style="font-size: 12px; color: var(--text-muted);">ID: ${student.studentId}</div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-muted); text-align: right;">
+            <div>Joined</div>
+            <div style="font-weight: 600; color: var(--primary);">${student.joinedAt}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  },
+
   _cleanup: function() {
     this._listeners.forEach(function(item) {
       if (item.ref && item.event) {
@@ -218,6 +309,11 @@ var ListeningScreen = {
       }
     });
     this._listeners = [];
+    
+    if (this._unsubAttendance) {
+      this._unsubAttendance();
+      this._unsubAttendance = null;
+    }
   },
 
   destroy: function() {
