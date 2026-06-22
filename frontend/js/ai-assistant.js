@@ -16,7 +16,7 @@ class AIAssistant {
     }
     
     async summarizeLecture(transcript, context = null) {
-        // We let the backend handle the check since it can fetch from Firebase if local is empty
+        // Backend will fetch transcript from Firebase if needed, so we don't force the local transcript
         
         if (this.isProcessing) return;
         this.isProcessing = true;
@@ -30,7 +30,7 @@ class AIAssistant {
                 },
                 body: JSON.stringify({
                     lecture_id: this.lectureId,
-                    transcript: transcript,
+                    transcript: transcript || '',
                     existing_context: context
                 })
             });
@@ -90,7 +90,7 @@ class AIAssistant {
     }
     
     async generateNotes(transcript, title) {
-        // We let the backend handle the check since it can fetch from Firebase if local is empty
+        // Backend will fetch transcript from Firebase if needed, so we don't force the local transcript
         
         if (this.isProcessing) return;
         this.isProcessing = true;
@@ -104,7 +104,7 @@ class AIAssistant {
                 },
                 body: JSON.stringify({
                     lecture_id: this.lectureId,
-                    transcript: transcript,
+                    transcript: transcript || '',
                     title: title
                 })
             });
