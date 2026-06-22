@@ -171,7 +171,7 @@
             border-radius: 50%;
             width: 30px;
             height: 30px;
-            animation: spin 1s linear infinite;
+            animation: spin 0.6s linear infinite;
             margin: 0 auto 10px;
         }
         
@@ -376,15 +376,28 @@
             }, 5000);
         }
 
+        function getTranscript() {
+            // Get transcript and validate it has minimum content
+            const transcript = (speechToText && speechToText.transcript) ? speechToText.transcript.trim() : '';
+            return transcript;
+        }
+
         function summarizeLecture() {
             if (!lectureId) {
                 showError('Start broadcasting first');
                 return;
             }
             
-            const transcript = speechToText.transcript || '';
+            const transcript = getTranscript();
+            
+            // Validate transcript has minimum length
             if (!transcript) {
-                showError('No transcript yet');
+                showError('No transcript yet. Please speak to generate content!');
+                return;
+            }
+            
+            if (transcript.length < 10) {
+                showError('Transcript not available yet. Please speak more to generate content!');
                 return;
             }
 
@@ -403,11 +416,17 @@
                 return;
             }
 
-            const transcript = speechToText.transcript || '';
-            const title = document.getElementById('lecture-title').value;
+            const transcript = getTranscript();
+            const title = document.getElementById('lecture-title').value || 'Lecture Notes';
             
+            // Validate transcript has minimum length
             if (!transcript) {
-                showError('No transcript yet');
+                showError('No transcript yet. Please speak to generate content!');
+                return;
+            }
+            
+            if (transcript.length < 10) {
+                showError('Transcript not available yet. Please speak more to generate content!');
                 return;
             }
 
