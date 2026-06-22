@@ -1,6 +1,7 @@
 /* ============================================================
-   LectureCast — broadcast.js
+   LectureCast — broadcast.js (WITH AUTO LOCATION)
    Lecturer live broadcast: WebRTC mic, Q&A, notes, stop
+   + Auto-capture lecturer location for geofencing
    ============================================================ */
 
 var auth        = window.LectureCastFirebase.auth;
@@ -20,6 +21,7 @@ var BroadcastScreen = {
   startTime:    null,
   peakStudents: 0,
   _listeners:   [],
+  _lecturerLocation: null,
 
   init: async function() {
     // Get room ID from URL
@@ -61,6 +63,10 @@ var BroadcastScreen = {
       await RoomsModule.startBroadcast(this.roomId);
       this.startTime = Date.now();
       
+      // ✅ NEW: Capture lecturer location automatically
+      console.log('[Broadcast] Starting location capture...');
+      await this._captureAndSaveLecturerLocation();
+      
       // Initialize AI Speech-to-Text
       if (typeof speechToText !== 'undefined') {
         speechToText.startListening(this.roomId);
@@ -72,6 +78,52 @@ var BroadcastScreen = {
       Toast.success('Broadcasting started! Students can now join.');
     } catch(err) {
       Toast.error(err.message || 'Could not start broadcast. Check microphone permission.');
+    }
+  },
+
+  /**
+   * ✅ NEW: Capture lecturer's location and save to room
+   */
+  _captureAndSaveLecturerLocation: async function() {
+    if (!LocationService) {
+      console.warn('[Location] LocationService not available');
+      Toast.warning('Location services not available. Geofencing disabled.');
+      return;
+    }
+
+    try {
+      console.log('[Location] Requesting lecturer GPS location...');
+      
+      var location = await LocationService.getCurrentLocation();
+      
+      this._lecturerLocation = {
+        lat: location.lat,
+        lng: location.lng,
+        accuracy: location.accuracy
+      };
+
+      console.log('[Location] ✅ Got location:', location.lat, location.lng);
+      console.log('[Location] Accuracy:', location.accuracy, 'meters');
+
+      // Save to room document
+      await db.collection(Collections.ROOMS).doc(this.roomId).update({
+        roomLat: location.lat,
+        roomLng: location.lng,
+        roomLocationCapturedAt: serverTimestamp(),
+        roomLocationAccuracy: location.accuracy || 0
+      });
+
+      console.log('[Location] ✅ Saved to room. Geofencing active!');
+      Toast.success('Location captured! Geofencing is active.');
+
+    } catch(err) {
+      console.error('[Location] Error:', err.message);
+      
+      if (err.message.includes('permission')) {
+        Toast.warning('Location permission denied. Geofencing disabled. Students can join without distance check.');
+      } else {
+        Toast.warning('Could not get location. Geofencing disabled.');
+      }
     }
   },
 
