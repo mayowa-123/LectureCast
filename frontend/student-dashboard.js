@@ -1,6 +1,6 @@
 /* ============================================================
-   LectureCast — student-dashboard.js (FINAL)
-   Show ALL live rooms → Click Join → Ask for code → Verify → Enter
+   LectureCast — student-dashboard.js (WITH GEOFENCING)
+   Code verification + location check (1km radius)
    ============================================================ */
 
 var auth = window.LectureCastFirebase.auth;
@@ -22,6 +22,14 @@ var StudentDashboard = {
     if (role && role !== 'student') {
       window.location.href = 'lecturer-dashboard.html';
       return;
+    }
+
+    // Start location tracking
+    if (LocationService && LocationService.isSupported()) {
+      LocationService.startTracking();
+      console.log('[Dashboard] Location tracking started');
+    } else {
+      Toast.warning('Location services not available. You may not be able to join classes.');
     }
 
     this._updateHero();
@@ -104,7 +112,7 @@ var StudentDashboard = {
           </div>
           <div class="available-room-actions">
             <span class="room-code">${r.code || ''}</span>
-            <button class="btn btn-primary btn-sm" onclick="StudentDashboard.askForCode('${r.id}', '${r.courseCode}', '${r.code}')">
+            <button class="btn btn-primary btn-sm" onclick="StudentDashboard.askForCode('${r.id}', '${r.courseCode}', '${r.code}', ${r.roomLat || 0}, ${r.roomLng || 0})">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
               </svg>
@@ -119,16 +127,17 @@ var StudentDashboard = {
   /**
    * Show code verification dialog
    */
-  askForCode: function(roomId, courseCode, correctCode) {
+  askForCode: function(roomId, courseCode, correctCode, roomLat, roomLng) {
     console.log('[Dashboard] Asking for code for room:', roomId);
     
     this._selectedRoom = {
       id: roomId,
       courseCode: courseCode,
-      code: correctCode
+      code: correctCode,
+      roomLat: roomLat,
+      roomLng: roomLng
     };
 
-    // Show dialog
     var dialog = document.getElementById('codeVerifyDialog');
     if (!dialog) {
       console.error('Code dialog not found in HTML');
@@ -136,19 +145,15 @@ var StudentDashboard = {
       return;
     }
 
-    // Update dialog content
     var titleEl = dialog.querySelector('[data-dialog-room-name]');
     if (titleEl) titleEl.textContent = courseCode;
 
-    // Clear input
     var input = dialog.querySelector('[data-dialog-code-input]');
     if (input) input.value = '';
 
-    // Show dialog
     dialog.classList.remove('hidden');
     dialog.classList.add('active');
 
-    // Focus input
     setTimeout(function() {
       if (input) input.focus();
     }, 100);
@@ -162,15 +167,13 @@ var StudentDashboard = {
     var dialog = document.getElementById('codeVerifyDialog');
     if (!dialog) return;
 
-    // Verify button
     var verifyBtn = dialog.querySelector('[data-dialog-verify-btn]');
     if (verifyBtn) {
       verifyBtn.addEventListener('click', function() {
-        self._verifyCode();
+        self._verifyCodeAndLocation();
       });
     }
 
-    // Cancel button
     var cancelBtn = dialog.querySelector('[data-dialog-cancel-btn]');
     if (cancelBtn) {
       cancelBtn.addEventListener('click', function() {
@@ -178,20 +181,17 @@ var StudentDashboard = {
       });
     }
 
-    // Input - Enter key
     var input = dialog.querySelector('[data-dialog-code-input]');
     if (input) {
       input.addEventListener('keydown', function(e) {
-        if (e.key === 'Enter') self._verifyCode();
+        if (e.key === 'Enter') self._verifyCodeAndLocation();
         if (e.key === 'Escape') self._closeCodeDialog();
       });
-      // Format input
       input.addEventListener('input', function() {
         input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
       });
     }
 
-    // Click outside to close
     dialog.addEventListener('click', function(e) {
       if (e.target === dialog) {
         self._closeCodeDialog();
@@ -200,9 +200,9 @@ var StudentDashboard = {
   },
 
   /**
-   * Verify the code entered
+   * Verify code AND check location
    */
-  _verifyCode: function() {
+  _verifyCodeAndLocation: async function() {
     var dialog = document.getElementById('codeVerifyDialog');
     var input = dialog.querySelector('[data-dialog-code-input]');
     var enteredCode = input ? input.value.trim().toUpperCase() : '';
@@ -212,19 +212,49 @@ var StudentDashboard = {
       return;
     }
 
+    // Step 1: Verify code
     console.log('[Verify] Checking code:', enteredCode);
-    console.log('[Verify] Expected code:', this._selectedRoom.code);
+    if (enteredCode !== this._selectedRoom.code) {
+      console.log('[Verify] ❌ Code incorrect');
+      Toast.error('Wrong code. Try again.');
+      input.value = '';
+      input.focus();
+      return;
+    }
 
-    if (enteredCode === this._selectedRoom.code) {
-      console.log('[Verify] ✅ Code correct!');
+    console.log('[Verify] ✅ Code correct!');
+
+    // Step 2: Check location
+    console.log('[Location] Checking if student within 1km...');
+    
+    var roomLat = this._selectedRoom.roomLat;
+    var roomLng = this._selectedRoom.roomLng;
+
+    // If room location not set, allow join (fallback)
+    if (!roomLat || !roomLng) {
+      console.log('[Location] Room location not set, allowing join');
+      Toast.success('Code verified! Joining class...');
+      setTimeout(function() {
+        window.location.href = 'listening-room.html?id=' + StudentDashboard._selectedRoom.id;
+      }, 500);
+      return;
+    }
+
+    // Check proximity with LocationService
+    var proximityResult = await LocationService.checkProximity(roomLat, roomLng, 1); // 1km
+
+    if (proximityResult.allowed) {
+      // ✅ Code correct AND within location
+      console.log('[Verify] ✅ All checks passed!');
       Toast.success('Code verified! Joining class...');
       
       setTimeout(function() {
         window.location.href = 'listening-room.html?id=' + StudentDashboard._selectedRoom.id;
       }, 500);
     } else {
-      console.log('[Verify] ❌ Code incorrect');
-      Toast.error('Wrong code. Try again.');
+      // ❌ Code correct BUT too far away
+      console.log('[Verify] ❌ Location check failed:', proximityResult.message);
+      Toast.error(proximityResult.message);
       input.value = '';
       input.focus();
     }
@@ -243,7 +273,7 @@ var StudentDashboard = {
   },
 
   /**
-   * Bind top code entry (dashboard)
+   * Bind top code entry
    */
   _bindCodeInput: function() {
     var self  = this;
@@ -263,7 +293,7 @@ var StudentDashboard = {
   },
 
   /**
-   * Join using top code input
+   * Join using top code input (bypasses dialog)
    */
   _joinByCode: async function() {
     var input = document.getElementById('joinCodeInput');
@@ -352,6 +382,7 @@ var StudentDashboard = {
 
   destroy: function() {
     if (this._unsubRooms) this._unsubRooms();
+    if (LocationService) LocationService.stopTracking();
   },
 };
 
