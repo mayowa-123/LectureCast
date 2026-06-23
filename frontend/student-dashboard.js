@@ -1,6 +1,7 @@
 /* ============================================================
-   LectureCast — student-dashboard.js (WITH GEOFENCING)
+   LectureCast — student-dashboard.js (WITH GEOFENCING + REAL DATA)
    Code verification + location check (1km radius)
+   Real enrollment and live class data
    ============================================================ */
 
 var auth = window.LectureCastFirebase.auth;
@@ -15,7 +16,10 @@ try {
 
 var StudentDashboard = {
   _unsubRooms: null,
+  _unsubEnrollments: null,
   _selectedRoom: null,
+  _enrolledClasses: [],
+  _liveRooms: [],
 
   init: function() {
     var role = _currentUser ? _currentUser.role : null;
@@ -33,6 +37,7 @@ var StudentDashboard = {
     }
 
     this._updateHero();
+    this._loadEnrolledClasses();
     this._loadLiveRooms();
     this._bindCodeInput();
     this._bindCodeDialog();
@@ -47,6 +52,57 @@ var StudentDashboard = {
     var greetEl = document.querySelector('.hero-greeting');
     if (heroEl)  heroEl.textContent  = name + ' 👋';
     if (greetEl) greetEl.textContent = greet + ',';
+  },
+
+  /**
+   * Load student's enrolled classes
+   */
+  _loadEnrolledClasses: function() {
+    var self = this;
+    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    if (!uid) {
+      console.log('[Dashboard] No user ID, skipping enrollment load');
+      return;
+    }
+
+    if (this._unsubEnrollments) this._unsubEnrollments();
+
+    console.log('[Dashboard] Loading enrolled classes for user:', uid);
+
+    this._unsubEnrollments = db.collection(Collections.ENROLLMENTS)
+      .where('studentId', '==', uid)
+      .onSnapshot(function(snap) {
+        var enrollments = snap.docs.map(function(doc) {
+          var data = doc.data();
+          data.id = doc.id;
+          return data;
+        });
+
+        console.log('[Dashboard] Found', enrollments.length, 'enrolled classes');
+        self._enrolledClasses = enrollments;
+        self._updateClassesToday();
+      }, function(err) {
+        console.warn('[Dashboard] Error loading enrollments:', err);
+      });
+  },
+
+  /**
+   * Update "Classes today" count based on enrolled classes schedule
+   */
+  _updateClassesToday: function() {
+    var today = new Date().toISOString().slice(0, 10);
+    var today_day = new Date().toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase();
+    
+    var classesToday = this._enrolledClasses.filter(function(e) {
+      var course = e;
+      if (course.scheduleDays && course.scheduleDays.includes(today_day)) {
+        return true;
+      }
+      return false;
+    }).length;
+
+    var el = document.getElementById('heroClassesToday');
+    if (el) el.textContent = classesToday;
   },
 
   /**
@@ -68,6 +124,7 @@ var StudentDashboard = {
         });
 
         console.log('[Dashboard] Found', rooms.length, 'live rooms');
+        self._liveRooms = rooms;
         self._renderRooms(rooms);
         
         var liveEl = document.getElementById('heroLiveNow');
@@ -97,6 +154,8 @@ var StudentDashboard = {
     if (empty) empty.classList.add('hidden');
 
     container.innerHTML = rooms.map(function(r) {
+      var startTime = r.startTime && r.startTime.toDate ? r.startTime.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'}) : 'Now';
+      
       return `
         <div data-room-id="${r.id}" class="available-room-card">
           <div class="available-room-info">
@@ -108,6 +167,12 @@ var StudentDashboard = {
                 <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
               </svg>
               ${r.studentCount || 0} students online
+            </div>
+            <div style="font-size:0.75rem;color:var(--text-muted);display:flex;align-items:center;gap:4px;margin-top:4px">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+              </svg>
+              LIVE • Started ${startTime}
             </div>
           </div>
           <div class="available-room-actions">
@@ -382,6 +447,7 @@ var StudentDashboard = {
 
   destroy: function() {
     if (this._unsubRooms) this._unsubRooms();
+    if (this._unsubEnrollments) this._unsubEnrollments();
     if (LocationService) LocationService.stopTracking();
   },
 };
