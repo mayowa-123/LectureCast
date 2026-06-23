@@ -21,6 +21,7 @@ var ListeningScreen = {
   _attendanceId: null,
   _isLecturer: false,
   _unsubAttendance: null,
+  _isListening: false,
 
   init: async function() {
     var params = new URLSearchParams(window.location.search);
@@ -64,7 +65,6 @@ var ListeningScreen = {
     console.log('[Listening] Is lecturer:', this._isLecturer);
 
     this._updateUI();
-    await this._joinRoom();
     this._listenStudentCount();
     this._listenRoomStatus();
     this._bindUI();
@@ -95,14 +95,19 @@ var ListeningScreen = {
     }));
   },
 
-  _joinRoom: async function() {
+  _startListening: async function() {
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     if (!uid) { Toast.error('Please sign in first.'); return; }
     try {
+      console.log('[Listening] User clicked Start Listening');
       await Listener.join(this.roomId, uid);
+      this._isListening = true;
+      var btn = document.getElementById('startListeningBtn');
+      if (btn) btn.classList.add('hidden');
       Toast.success('Joined! Audio will start playing.');
     } catch(err) {
       Toast.error('Could not connect: ' + (err.message || 'Check your connection.'));
+      console.error('[Listening] Error:', err);
     }
   },
 
@@ -136,6 +141,16 @@ var ListeningScreen = {
 
   _bindUI: function() {
     var self   = this;
+    
+    // ── Start Listening Button ──
+    var startBtn = document.getElementById('startListeningBtn');
+    if (startBtn) {
+      startBtn.addEventListener('click', function() {
+        self._startListening();
+      });
+    }
+
+    // ── Volume Slider ──
     var slider = document.getElementById('volumeSlider');
     var pctEl  = document.getElementById('volumePct');
     if (slider) {
@@ -147,17 +162,20 @@ var ListeningScreen = {
       });
     }
 
+    // ── Leave Room Buttons ──
     ['leaveRoomBtn','leaveRoomTopBtn'].forEach(function(id) {
       var btn = document.getElementById(id);
       if (btn) btn.addEventListener('click', function() { self._leave(); });
     });
 
+    // ── Q&A Navigation ──
     var qaBtn = document.getElementById('goToQABtn');
     if (qaBtn) qaBtn.addEventListener('click', function(e) {
       e.preventDefault();
       window.location.href = 'live-qa.html?id=' + self.roomId;
     });
 
+    // ── Notes Navigation ──
     var notesBtn = document.getElementById('goToNotesBtn');
     if (notesBtn) notesBtn.addEventListener('click', function(e) {
       e.preventDefault();
