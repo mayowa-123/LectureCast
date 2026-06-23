@@ -61,6 +61,35 @@
       </div>
     </div>
 
+    <!-- RECORDING CONTROLS SECTION (NEW) -->
+    <div id="recordingSection" style="margin-top: 24px; padding: 16px; background: var(--surface-1); border-radius: 12px; border: 1px solid var(--surface-2); display: none;">
+      <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <circle cx="12" cy="12" r="4" fill="#ef4444"/>
+        </svg>
+        <span style="font-weight: 600; font-size: 0.95rem;">Lecture Recording</span>
+        <span id="recordingTimer" style="margin-left: auto; font-family: monospace; font-weight: 600; color: var(--primary);">00:00</span>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+        <button id="startRecordBtn" class="btn btn-secondary btn-full" style="background: #ef4444; color: white; border: none;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="margin-right: 6px; vertical-align: middle;">
+            <circle cx="12" cy="12" r="8"/>
+          </svg>
+          Start Recording
+        </button>
+        <button id="stopRecordBtn" class="btn btn-secondary btn-full" style="display: none;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="margin-right: 6px; vertical-align: middle;">
+            <rect x="6" y="6" width="12" height="12"/>
+          </svg>
+          Stop &amp; Save
+        </button>
+      </div>
+      <div id="recordingStatus" style="margin-top: 8px; padding: 8px; background: var(--surface-2); border-radius: 6px; font-size: 0.85rem; color: var(--text-muted); text-align: center; display: none;">
+        Recording in progress...
+      </div>
+    </div>
+
     <!-- Lecturer / University info -->
     <div class="info-card mb-12">
       <div class="info-row">
@@ -282,6 +311,7 @@
 <script src="rooms.js"></script>
 <script src="webrtc.js"></script>
 <script src="listening.js"></script>
+<script src="recording.js"></script>
 
 </body>
 </html>
