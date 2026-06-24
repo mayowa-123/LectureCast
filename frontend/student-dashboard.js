@@ -37,6 +37,7 @@ var StudentDashboard = {
     }
 
     this._updateHero();
+    this._updateProfileFilters();
     this._loadEnrolledClasses();
     this._loadLiveRooms();
     this._bindCodeInput();
@@ -52,6 +53,22 @@ var StudentDashboard = {
     var greetEl = document.querySelector('.hero-greeting');
     if (heroEl)  heroEl.textContent  = name + ' 👋';
     if (greetEl) greetEl.textContent = greet + ',';
+  },
+
+  _updateProfileFilters: function() {
+    var p = _currentUser || {};
+    var s = function(id, v) {
+      var el = document.getElementById(id);
+      if (el) {
+        el.textContent = v || 'Select ' + id.replace('filter', '').replace('Val', '');
+        if (v) el.classList.remove('placeholder');
+        else el.classList.add('placeholder');
+      }
+    };
+
+    s('filterUniversityVal', p.university);
+    s('filterFacultyVal',    p.faculty);
+    s('filterDeptVal',       p.department);
   },
 
   /**
@@ -121,6 +138,10 @@ var StudentDashboard = {
           var data = doc.data();
           data.id = doc.id;
           return data;
+        }).sort(function(a, b) {
+          var tA = (a.startedAt && a.startedAt.toMillis) ? a.startedAt.toMillis() : 0;
+          var tB = (b.startedAt && b.startedAt.toMillis) ? b.startedAt.toMillis() : 0;
+          return tB - tA;
         });
 
         console.log('[Dashboard] Found', rooms.length, 'live rooms');
@@ -154,7 +175,7 @@ var StudentDashboard = {
     if (empty) empty.classList.add('hidden');
 
     container.innerHTML = rooms.map(function(r) {
-      var startTime = r.startTime && r.startTime.toDate ? r.startTime.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'}) : 'Now';
+      var startTime = r.startedAt && r.startedAt.toDate ? r.startedAt.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'}) : 'Now';
       
       return `
         <div data-room-id="${r.id}" class="available-room-card">

@@ -51,6 +51,7 @@ var RoomsModule = {
       studentCount: 0,
       createdAt:    serverTimestamp(),
       updatedAt:    serverTimestamp(),
+      startTime:    null,
     });
 
     // Mirror to Realtime DB for fast student discovery
@@ -133,6 +134,7 @@ var RoomsModule = {
     await db.collection(Collections.ROOMS).doc(roomId).update({
       status:    'live',
       startedAt: serverTimestamp(),
+      startTime: serverTimestamp(), // Added for compatibility with live-now.js
       updatedAt: serverTimestamp(),
     });
     await rtdb.ref(RTPaths.room(roomId)).update({

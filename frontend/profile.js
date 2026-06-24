@@ -42,6 +42,8 @@ var ProfileScreen = {
     s('profileName',       p.fullName    || 'User');
     s('profileEmail',      p.email       || '');
     s('profileUniversity', p.university  || '');
+    s('profileFaculty',    p.faculty     || '');
+    s('profileDepartment', p.department  || '');
 
     var badge = document.getElementById('profileRoleBadge');
     if (badge) {

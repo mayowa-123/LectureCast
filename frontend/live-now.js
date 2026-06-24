@@ -26,12 +26,16 @@ var LiveNow = {
 
     this._unsubRooms = db.collection(Collections.ROOMS)
       .where('status', '==', 'live')
-      .orderBy('startTime', 'desc')
       .onSnapshot(function(snap) {
+        // Sort manually by startedAt desc (to avoid index requirement for multiple fields)
         var rooms = snap.docs.map(function(doc) {
           var data = doc.data();
           data.id = doc.id;
           return data;
+        }).sort(function(a, b) {
+          var tA = (a.startedAt && a.startedAt.toMillis) ? a.startedAt.toMillis() : 0;
+          var tB = (b.startedAt && b.startedAt.toMillis) ? b.startedAt.toMillis() : 0;
+          return tB - tA;
         });
 
         console.log('[LiveNow] Found', rooms.length, 'live rooms');
@@ -70,8 +74,8 @@ var LiveNow = {
     }
 
     container.innerHTML = rooms.map(function(r) {
-      var startTime = r.startTime && r.startTime.toDate 
-        ? r.startTime.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'})
+      var startTime = r.startedAt && r.startedAt.toDate 
+        ? r.startedAt.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'})
         : 'Now';
       
       return `
@@ -124,8 +128,8 @@ var LiveNow = {
     }
 
     trendingDiv.innerHTML = rooms.map(function(r) {
-      var startTime = r.startTime && r.startTime.toDate 
-        ? r.startTime.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'})
+      var startTime = r.startedAt && r.startedAt.toDate 
+        ? r.startedAt.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'})
         : 'Now';
 
       return `
