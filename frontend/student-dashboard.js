@@ -37,34 +37,42 @@ var StudentDashboard = {
     }
 
     var self = this;
-    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     
-    if (uid) {
-      console.log('[Dashboard] Refreshing user profile from Firestore...');
-      db.collection(Collections.USERS).doc(uid).get().then(function(snap) {
-        if (snap.exists) {
-          _currentUser = snap.data();
-          sessionStorage.setItem('lc_demo_user', JSON.stringify(_currentUser));
-          console.log('[Dashboard] Profile refreshed ✓');
-          
-          // Re-run updates with fresh data
+    // Always wait for auth state or use cached ID to fetch FRESH profile
+    auth.onAuthStateChanged(function(user) {
+      var uid = user ? user.uid : (_currentUser ? _currentUser.uid : null);
+      
+      if (uid) {
+        console.log('[Dashboard] Fetching fresh profile for:', uid);
+        db.collection(Collections.USERS).doc(uid).get().then(function(snap) {
+          if (snap.exists) {
+            _currentUser = snap.data();
+            sessionStorage.setItem('lc_demo_user', JSON.stringify(_currentUser));
+            console.log('[Dashboard] Profile loaded ✓', _currentUser.fullName);
+            
+            // Now run all dependent UI updates
+            self._updateHero();
+            self._updateProfileFilters();
+            self._loadEnrolledClasses();
+            self._loadLiveRooms();
+            self._loadStreak();
+          } else {
+            console.warn('[Dashboard] No profile found in Firestore for UID:', uid);
+            self._updateHero();
+            self._loadLiveRooms();
+          }
+        }).catch(function(err) {
+          console.error('[Dashboard] Error fetching profile:', err);
           self._updateHero();
-          self._updateProfileFilters();
-          self._loadEnrolledClasses();
           self._loadLiveRooms();
-        }
-      }).catch(function(err) {
-        console.warn('[Dashboard] Error refreshing profile:', err);
-      });
-    }
-
-    this._updateHero();
-    this._updateProfileFilters();
-    this._loadEnrolledClasses();
-    this._loadLiveRooms();
+        });
+      } else {
+        console.log('[Dashboard] No user detected, redirecting...');
+        window.location.href = 'login.html';
+      }
+    });
     this._bindCodeInput();
     this._bindCodeDialog();
-    this._loadStreak();
   },
 
   _updateHero: function() {
@@ -474,7 +482,10 @@ var StudentDashboard = {
    */
   _loadStreak: async function() {
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
-    if (!uid) return;
+    if (!uid) {
+      console.log('[Streak] No UID, skipping');
+      return;
+    }
 
     try {
       var snap = await db.collection(Collections.ATTENDANCE)
