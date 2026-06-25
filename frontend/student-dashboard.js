@@ -36,6 +36,28 @@ var StudentDashboard = {
       Toast.warning('Location services not available. You may not be able to join classes.');
     }
 
+    var self = this;
+    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    
+    if (uid) {
+      console.log('[Dashboard] Refreshing user profile from Firestore...');
+      db.collection(Collections.USERS).doc(uid).get().then(function(snap) {
+        if (snap.exists) {
+          _currentUser = snap.data();
+          sessionStorage.setItem('lc_demo_user', JSON.stringify(_currentUser));
+          console.log('[Dashboard] Profile refreshed ✓');
+          
+          // Re-run updates with fresh data
+          self._updateHero();
+          self._updateProfileFilters();
+          self._loadEnrolledClasses();
+          self._loadLiveRooms();
+        }
+      }).catch(function(err) {
+        console.warn('[Dashboard] Error refreshing profile:', err);
+      });
+    }
+
     this._updateHero();
     this._updateProfileFilters();
     this._loadEnrolledClasses();
@@ -145,9 +167,16 @@ var StudentDashboard = {
 
     console.log('[Dashboard] Loading all live rooms...');
 
-    this._unsubRooms = db.collection(Collections.ROOMS)
-      .where('status', '==', 'live')
-      .onSnapshot(function(snap) {
+    var q = db.collection(Collections.ROOMS).where('status', '==', 'live');
+    
+    // Filter by user's profile if available
+    if (_currentUser) {
+      if (_currentUser.university) q = q.where('university', '==', _currentUser.university);
+      // Note: Faculty and Dept filtering might require composite indexes, 
+      // so we'll start with University for broad visibility and reliability.
+    }
+
+    this._unsubRooms = q.onSnapshot(function(snap) {
         var rooms = snap.docs.map(function(doc) {
           var data = doc.data();
           data.id = doc.id;
@@ -180,7 +209,8 @@ var StudentDashboard = {
     if (!rooms.length) {
       if (empty) {
         empty.classList.remove('hidden');
-        empty.querySelector('p').textContent = 'No live classes right now. Come back later!';
+        var uni = _currentUser && _currentUser.university ? ' at ' + _currentUser.university : '';
+        empty.querySelector('p').textContent = 'No live classes right now' + uni + '. Come back later!';
       }
       container.querySelectorAll('[data-room-id]').forEach(function(el) { el.remove(); });
       return;
@@ -252,6 +282,8 @@ var StudentDashboard = {
     if (input) input.value = '';
 
     dialog.classList.remove('hidden');
+    dialog.style.opacity = '1';
+    dialog.style.pointerEvents = 'auto';
     dialog.classList.add('active');
 
     setTimeout(function() {
@@ -367,6 +399,8 @@ var StudentDashboard = {
     var dialog = document.getElementById('codeVerifyDialog');
     if (dialog) {
       dialog.classList.remove('active');
+      dialog.style.opacity = '0';
+      dialog.style.pointerEvents = 'none';
       dialog.classList.add('hidden');
     }
     this._selectedRoom = null;
