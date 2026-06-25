@@ -23,6 +23,7 @@ var Toast = {
   },
   success: function(msg, d) { this.show(msg, 'success', d); },
   error:   function(msg, d) { this.show(msg, 'error',   d); },
+  warning: function(msg, d) { this.show(msg, 'warning', d); },
   info:    function(msg, d) { this.show(msg, 'info',    d); },
 };
 

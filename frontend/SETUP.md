@@ -38,6 +38,10 @@ service cloud.firestore {
                           request.auth.uid == resource.data.lecturerId;
       allow create: if request.auth != null;
     }
+
+    match /{path=**}/enrollments/{enrollmentId} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.studentId;
+    }
   }
 }
 ```
@@ -85,3 +89,7 @@ Firebase Console → Authentication → Sign-in method:
 
 ## Done!
 Once all 4 steps are complete, the app is fully live.
+
+    match /{path=**}/enrollments/{enrollmentId} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.studentId;
+    }

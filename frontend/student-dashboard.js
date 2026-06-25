@@ -86,20 +86,34 @@ var StudentDashboard = {
 
     console.log('[Dashboard] Loading enrolled classes for user:', uid);
 
-    this._unsubEnrollments = db.collection(Collections.ENROLLMENTS)
-      .where('studentId', '==', uid)
-      .onSnapshot(function(snap) {
-        var enrollments = snap.docs.map(function(doc) {
-          var data = doc.data();
-          data.id = doc.id;
-          return data;
+    this._unsubEnrollments = db.collectionGroup(\'enrollments\')
+      .where(\'studentId\', \'==\', uid)
+      .where(\'status\', \'==\', \'active\')
+      .onSnapshot(function(enrollmentSnap) {
+        var self = StudentDashboard;
+        var roomPromises = enrollmentSnap.docs.map(function(doc) {
+          var roomRef = doc.ref.parent.parent;
+          return roomRef.get().then(function(roomSnap) {
+            if (roomSnap.exists) {
+              var roomData = roomSnap.data();
+              roomData.id = roomSnap.id;
+              return roomData;
+            }
+            return null;
+          });
         });
+
+        Promise.all(roomPromises).then(function(rooms) {
+          var enrollments = rooms.filter(r => r);
 
         console.log('[Dashboard] Found', enrollments.length, 'enrolled classes');
         self._enrolledClasses = enrollments;
         self._updateClassesToday();
+        // Also update live rooms based on newly loaded enrollments
+        self._loadLiveRooms();
       }, function(err) {
-        console.warn('[Dashboard] Error loading enrollments:', err);
+        console.error(\'[Dashboard] Error loading enrollments:\', err); // Changed to error for visibility
+        Toast.error(\'Failed to load enrolled classes. Please try again.\'); // User-friendly error message
       });
   },
 
