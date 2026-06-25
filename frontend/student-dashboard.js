@@ -514,6 +514,7 @@ var StudentDashboard = {
    */
   askForCode: function(roomId, courseCode, expectedCode, lat, lng) {
     var self = this;
+    console.log('[JOIN] Starting join for room:', roomId, 'code:', expectedCode);
     
     // Show dialog to confirm
     var dialog = document.createElement('div');
@@ -523,7 +524,7 @@ var StudentDashboard = {
       <div class="modal-content" style="max-width: 400px;">
         <div class="modal-header">
           <h3>Join ${courseCode}</h3>
-          <button class="modal-close" onclick="document.getElementById('joinRoomDialog').remove()">×</button>
+          <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">×</button>
         </div>
         <div class="modal-body">
           <div style="margin-bottom: 16px;">
@@ -535,7 +536,7 @@ var StudentDashboard = {
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-secondary" onclick="document.getElementById('joinRoomDialog').remove()">Cancel</button>
+          <button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
           <button class="btn btn-primary" id="joinConfirmBtn">Join Class</button>
         </div>
       </div>
@@ -552,38 +553,78 @@ var StudentDashboard = {
           // Check distance (1km = ~0.009 degrees)
           var distance = Math.sqrt(Math.pow(userLat - lat, 2) + Math.pow(userLng - lng, 2)) * 111; // km
           var statusEl = document.getElementById('joinStatus');
+          var joinBtn = document.getElementById('joinConfirmBtn');
           
+          console.log('[JOIN] Distance:', distance.toFixed(2), 'km');
+          
+          // ✅ Keep 1km geofencing
           if (distance > 1) {
             statusEl.innerHTML = `❌ Too far from class (${distance.toFixed(1)}km away)`;
-            document.getElementById('joinConfirmBtn').disabled = true;
-            document.getElementById('joinConfirmBtn').style.opacity = '0.5';
+            joinBtn.disabled = true;
+            joinBtn.style.opacity = '0.5';
             return;
           }
           
           statusEl.innerHTML = `✅ Location verified (${distance.toFixed(2)}km away)`;
+          joinBtn.disabled = false;
+          joinBtn.style.opacity = '1';
           
-          // Enable join button
-          document.getElementById('joinConfirmBtn').onclick = function() {
+          // Setup join button click
+          joinBtn.onclick = function() {
+            console.log('[JOIN] Join button clicked');
             var inputCode = document.getElementById('codeInput').value.toUpperCase();
+            console.log('[JOIN] Input code:', inputCode, 'Expected:', expectedCode);
+            
             if (inputCode !== expectedCode) {
-              Toast.error('Invalid code');
+              alert('Invalid code');
               return;
             }
             
+            console.log('[JOIN] Code valid, joining room...');
             self._joinRoom(roomId, courseCode);
             document.getElementById('joinRoomDialog').remove();
           };
         },
         function(err) {
+          console.warn('[JOIN] Geolocation error:', err);
           var statusEl = document.getElementById('joinStatus');
-          statusEl.innerHTML = `⚠️ Enable location to join (${err.message})`;
-          document.getElementById('joinConfirmBtn').disabled = true;
-          document.getElementById('joinConfirmBtn').style.opacity = '0.5';
+          statusEl.innerHTML = `⚠️ Location: ${err.message}`;
+          
+          // Still allow join without location
+          var joinBtn = document.getElementById('joinConfirmBtn');
+          joinBtn.disabled = false;
+          joinBtn.style.opacity = '1';
+          
+          joinBtn.onclick = function() {
+            var inputCode = document.getElementById('codeInput').value.toUpperCase();
+            if (inputCode !== expectedCode) {
+              alert('Invalid code');
+              return;
+            }
+            self._joinRoom(roomId, courseCode);
+            document.getElementById('joinRoomDialog').remove();
+          };
         }
       );
     } else {
+      console.warn('[JOIN] Geolocation not supported');
       var statusEl = document.getElementById('joinStatus');
       statusEl.innerHTML = '⚠️ Location services not available';
+      
+      // Still allow join
+      var joinBtn = document.getElementById('joinConfirmBtn');
+      joinBtn.disabled = false;
+      joinBtn.style.opacity = '1';
+      
+      joinBtn.onclick = function() {
+        var inputCode = document.getElementById('codeInput').value.toUpperCase();
+        if (inputCode !== expectedCode) {
+          alert('Invalid code');
+          return;
+        }
+        self._joinRoom(roomId, courseCode);
+        document.getElementById('joinRoomDialog').remove();
+      };
     }
   },
 
@@ -594,12 +635,16 @@ var StudentDashboard = {
     var self = this;
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     
+    console.log('[JOIN] Joining room:', roomId, 'uid:', uid);
+    
     if (!uid) {
-      Toast.error('Not logged in');
+      alert('Error: Not logged in. Please refresh and log in again.');
       return;
     }
 
-    Toast.loading('Joining class...');
+    alert('Joining class...');
+
+    var now = new Date();
 
     // 1. Create enrollment
     db.collection(Collections.ROOMS)
@@ -610,37 +655,44 @@ var StudentDashboard = {
         studentId: uid,
         studentName: _currentUser ? _currentUser.fullName : 'Student',
         status: 'active',
-        joinedAt: window.LectureCastFirebase.serverTimestamp(),
+        joinedAt: now,
+        joinedAtTimestamp: now.getTime(),
         role: 'student'
-      })
+      }, { merge: true })
       .then(function() {
-        console.log('[Dashboard] Enrolled in room');
+        console.log('[JOIN] Enrollment created successfully');
         
         // 2. Update student count
         db.collection(Collections.ROOMS).doc(roomId).update({
           studentCount: firebase.firestore.FieldValue.increment(1)
         }).catch(function(err) {
-          console.warn('Failed to update student count:', err);
+          console.warn('[JOIN] Failed to update student count:', err);
         });
 
         // 3. Add to realtime DB for live updates
-        var rtdb = window.LectureCastFirebase.rtdb;
-        rtdb.ref('rooms/' + roomId + '/students/' + uid).set({
-          name: _currentUser ? _currentUser.fullName : 'Student',
-          joinedAt: firebase.database.ServerValue.TIMESTAMP,
-          online: true
-        });
+        try {
+          var rtdb = window.LectureCastFirebase.rtdb;
+          rtdb.ref('rooms/' + roomId + '/students/' + uid).set({
+            name: _currentUser ? _currentUser.fullName : 'Student',
+            joinedAt: now.getTime(),
+            online: true
+          });
+          console.log('[JOIN] Added to realtime DB');
+        } catch (e) {
+          console.warn('[JOIN] Realtime DB not available:', e);
+        }
 
-        Toast.success('Joined! Redirecting...');
+        alert('✅ Joined successfully! Redirecting...');
         
         // 4. Redirect to listening room
         setTimeout(function() {
+          console.log('[JOIN] Redirecting to listening room');
           window.location.href = 'listening-room.html?roomId=' + roomId;
-        }, 500);
+        }, 1000);
       })
       .catch(function(err) {
-        console.error('[Dashboard] Join failed:', err);
-        Toast.error('Failed to join: ' + err.message);
+        console.error('[JOIN] Failed to join:', err);
+        alert('❌ Error: ' + err.message);
       });
   }
 };
