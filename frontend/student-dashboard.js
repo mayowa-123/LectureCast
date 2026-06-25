@@ -38,41 +38,41 @@ var StudentDashboard = {
 
     var self = this;
     
-    // Always wait for auth state or use cached ID to fetch FRESH profile
+    // 1. IMMEDIATELY show whatever we have in _currentUser (from sessionStorage)
+    this._updateHero();
+    this._updateProfileFilters();
+    this._loadEnrolledClasses();
+    this._loadLiveRooms();
+    this._loadStreak();
+    this._bindCodeInput();
+    this._bindCodeDialog();
+
+    // 2. Then BACKGROUND REFRESH from Firestore
     auth.onAuthStateChanged(function(user) {
       var uid = user ? user.uid : (_currentUser ? _currentUser.uid : null);
       
       if (uid) {
-        console.log('[Dashboard] Fetching fresh profile for:', uid);
         db.collection(Collections.USERS).doc(uid).get().then(function(snap) {
           if (snap.exists) {
-            _currentUser = snap.data();
-            sessionStorage.setItem('lc_demo_user', JSON.stringify(_currentUser));
-            console.log('[Dashboard] Profile loaded ✓', _currentUser.fullName);
-            
-            // Now run all dependent UI updates
-            self._updateHero();
-            self._updateProfileFilters();
-            self._loadEnrolledClasses();
-            self._loadLiveRooms();
-            self._loadStreak();
-          } else {
-            console.warn('[Dashboard] No profile found in Firestore for UID:', uid);
-            self._updateHero();
-            self._loadLiveRooms();
+            var freshData = snap.data();
+            // Only update if something changed
+            if (JSON.stringify(freshData) !== JSON.stringify(_currentUser)) {
+              _currentUser = freshData;
+              sessionStorage.setItem('lc_demo_user', JSON.stringify(_currentUser));
+              
+              // Silently update UI in background
+              self._updateHero();
+              self._updateProfileFilters();
+              self._loadEnrolledClasses();
+              self._loadLiveRooms();
+              self._loadStreak();
+            }
           }
         }).catch(function(err) {
-          console.error('[Dashboard] Error fetching profile:', err);
-          self._updateHero();
-          self._loadLiveRooms();
+          console.warn('[Dashboard] Background refresh failed:', err);
         });
-      } else {
-        console.log('[Dashboard] No user detected, redirecting...');
-        window.location.href = 'login.html';
       }
     });
-    this._bindCodeInput();
-    this._bindCodeDialog();
   },
 
   _updateHero: function() {
@@ -177,12 +177,8 @@ var StudentDashboard = {
 
     var q = db.collection(Collections.ROOMS).where('status', '==', 'live');
     
-    // Filter by user's profile if available
-    if (_currentUser) {
-      if (_currentUser.university) q = q.where('university', '==', _currentUser.university);
-      // Note: Faculty and Dept filtering might require composite indexes, 
-      // so we'll start with University for broad visibility and reliability.
-    }
+    // Remove strict university filtering for now to ensure visibility during hackathon
+    // if (_currentUser && _currentUser.university) q = q.where('university', '==', _currentUser.university);
 
     this._unsubRooms = q.onSnapshot(function(snap) {
         var rooms = snap.docs.map(function(doc) {
@@ -217,8 +213,7 @@ var StudentDashboard = {
     if (!rooms.length) {
       if (empty) {
         empty.classList.remove('hidden');
-        var uni = _currentUser && _currentUser.university ? ' at ' + _currentUser.university : '';
-        empty.querySelector('p').textContent = 'No live classes right now' + uni + '. Come back later!';
+        empty.querySelector('p').textContent = 'No live classes right now. Come back later!';
       }
       container.querySelectorAll('[data-room-id]').forEach(function(el) { el.remove(); });
       return;
