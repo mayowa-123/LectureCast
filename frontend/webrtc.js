@@ -64,6 +64,12 @@ const Broadcaster = {
       await this._connectToStudent(studentUid);
     });
 
+    // Ensure tracks are enabled
+    this.localStream.getAudioTracks().forEach(track => {
+      track.enabled = true;
+      console.log('[Broadcaster] Audio track enabled:', track.label);
+    });
+
     // Start audio level monitoring
     AudioAnalyser.start(this.localStream);
 
@@ -200,7 +206,11 @@ const Listener = {
 
   async join(roomId, studentUid) {
     this.roomId = roomId;
-    if (this.pc) await this.leave();
+    // Don't fully clear remoteAudio here, just reset the source
+    if (this.pc) {
+      if (this.pc.connectionState !== 'closed') this.pc.close();
+      this.pc = null;
+    }
 
     const pc = new RTCPeerConnection(ICE_SERVERS);
     this.pc   = pc;
@@ -211,27 +221,36 @@ const Listener = {
     this._presenceRef.onDisconnect().remove();
 
     pc.ontrack = (event) => {
-      console.log('[Listener] ontrack event');
+      console.log('[Listener] ontrack event: tracks received', event.streams);
       const [stream] = event.streams;
       
       if (!this.remoteAudio) {
+        console.log('[Listener] No audio element found, creating one...');
         this.remoteAudio = new Audio();
         this.remoteAudio.autoplay = true;
-        this.remoteAudio.playsInline = true; // Crucial for iOS
+        this.remoteAudio.playsInline = true; 
         this.remoteAudio.style.display = 'none';
         document.body.appendChild(this.remoteAudio);
       }
       
-      // Update srcObject if it's different
-      if (this.remoteAudio.srcObject !== stream) {
-        this.remoteAudio.srcObject = stream;
-      }
+      // CRITICAL: Force set the stream and ensure volume is up
+      this.remoteAudio.srcObject = stream;
+      this.remoteAudio.volume = 1.0; 
       
       // Attempt to play, handling mobile autoplay restrictions
       const playPromise = this.remoteAudio.play();
       if (playPromise !== undefined) {
-        playPromise.catch(err => {
-          console.warn('[Listener] Play blocked or failed:', err);
+        playPromise.then(() => {
+          console.log('[Listener] Audio playback started successfully');
+        }).catch(err => {
+          console.error('[Listener] Play blocked or failed:', err);
+          // If it fails, we try to resume on the next user click
+          Toast.warning('Audio playback blocked. Please click anywhere to enable sound.');
+          const resumeAudio = () => {
+            this.remoteAudio.play();
+            window.removeEventListener('click', resumeAudio);
+          };
+          window.addEventListener('click', resumeAudio);
         });
       }
       
