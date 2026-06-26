@@ -25,7 +25,7 @@ var ListeningScreen = {
 
   init: async function() {
     var params = new URLSearchParams(window.location.search);
-    this.roomId = params.get('id') || params.get('code');
+    this.roomId = params.get('roomId') || params.get('id') || params.get('code');
     if (!this.roomId) { window.location.href = 'student-dashboard.html'; return; }
 
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
