@@ -67,9 +67,11 @@ var BroadcastScreen = {
       console.log('[Broadcast] Starting location capture...');
       await this._captureAndSaveLecturerLocation();
       
-      // Initialize AI Speech-to-Text
+      // Initialize AI Speech-to-Text with the same stream to avoid mic contention
       if (typeof speechToText !== 'undefined') {
-        speechToText.startListening(this.roomId);
+        const stream = Broadcaster.getMicStream();
+        console.log('[Broadcast] Sharing mic stream with STT module');
+        speechToText.startListening(this.roomId, stream);
         if (typeof aiAssistant !== 'undefined') {
           aiAssistant.lectureId = this.roomId;
         }

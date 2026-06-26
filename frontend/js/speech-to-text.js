@@ -126,7 +126,7 @@ class SpeechToText {
         }
     }
     
-    async startListening(lectureId) {
+    async startListening(lectureId, existingStream = null) {
         if (!this.supported) {
             alert('Speech Recognition not supported. Use Chrome or Edge.');
             return false;
@@ -140,13 +140,21 @@ class SpeechToText {
                 this.authToken = await window.LectureCastFirebase.auth.currentUser.getIdToken();
             }
             
-            this.mediaStream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true
-                }
-            });
+            if (existingStream) {
+                console.log('[STT] Using existing stream provided by Broadcaster');
+                this.mediaStream = existingStream;
+                this._isExternalStream = true;
+            } else {
+                console.log('[STT] Requesting new microphone stream');
+                this.mediaStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true
+                    }
+                });
+                this._isExternalStream = false;
+            }
             
             this.lectureId = lectureId;
             this.transcript = '';
@@ -157,7 +165,9 @@ class SpeechToText {
             return true;
         } catch (error) {
             console.error('Microphone error:', error);
-            alert('Microphone access denied. Please allow microphone access to use speech recognition.');
+            if (!existingStream) {
+                alert('Microphone access denied. Please allow microphone access to use speech recognition.');
+            }
             return false;
         }
     }
@@ -166,9 +176,11 @@ class SpeechToText {
         if (!this.isListening) return;
         this.lectureId = null;
         this.recognition.stop();
-        if (this.mediaStream) {
+        // Only stop the stream if we created it ourselves
+        if (this.mediaStream && !this._isExternalStream) {
             this.mediaStream.getTracks().forEach(track => track.stop());
         }
+        this.mediaStream = null;
     }
     
     updateDisplay() {

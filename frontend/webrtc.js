@@ -222,14 +222,16 @@ const Listener = {
         document.body.appendChild(this.remoteAudio);
       }
       
-      this.remoteAudio.srcObject = stream;
+      // Update srcObject if it's different
+      if (this.remoteAudio.srcObject !== stream) {
+        this.remoteAudio.srcObject = stream;
+      }
       
       // Attempt to play, handling mobile autoplay restrictions
       const playPromise = this.remoteAudio.play();
       if (playPromise !== undefined) {
         playPromise.catch(err => {
           console.warn('[Listener] Play blocked or failed:', err);
-          // We rely on the "Start Listening" button to trigger this again
         });
       }
       
