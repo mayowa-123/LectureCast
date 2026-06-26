@@ -1,7 +1,7 @@
 /* ============================================================
-   LectureCast — webrtc.js
+   LectureCast — webrtc.js (FIXED)
    WebRTC audio broadcasting (lecturer) and receiving (student)
-   Uses Firebase Realtime DB for signalling
+   BUGFIX: Listen to studentPresence in addition to roomStudents
    ============================================================ */
 
 
@@ -27,9 +27,12 @@ const Broadcaster = {
   localStream:  null,
   peers:        {},          // uid → RTCPeerConnection
   _unsubStudents: null,
+  _unsubPresence: null,
+  _connectedStudents: new Set(),
 
   async start(roomId) {
     this.roomId = roomId;
+    this._connectedStudents.clear();
 
     // Request microphone
     try {
@@ -53,14 +56,28 @@ const Broadcaster = {
       startedAt: rtdbTimestamp(),
     });
 
-    // Listen for new students joining and initiate offers
+    // ✅ FIX: Listen for new students joining via roomStudents
     const studentsRef = rtdb.ref(RTPaths.roomStudents(roomId));
     
     this._unsubStudents = studentsRef.on('child_added', async (snap) => {
       const studentUid  = snap.key;
       const studentData = snap.val();
       if (!studentData || studentData.role !== 'student') return;
-      console.log('[Broadcaster] Student joined:', studentUid);
+      if (this._connectedStudents.has(studentUid)) return;
+      this._connectedStudents.add(studentUid);
+      console.log('[Broadcaster] Student joined via roomStudents:', studentUid);
+      await this._connectToStudent(studentUid);
+    });
+
+    // ✅ FIX: ALSO listen for students via studentPresence (where they actually register!)
+    const presenceRef = rtdb.ref(RTPaths.room(roomId) + '/students');
+    this._unsubPresence = presenceRef.on('child_added', async (snap) => {
+      const studentUid = snap.key;
+      const studentData = snap.val();
+      if (!studentData || studentData.role !== 'student') return;
+      if (this._connectedStudents.has(studentUid)) return;
+      this._connectedStudents.add(studentUid);
+      console.log('[Broadcaster] Student joined via studentPresence:', studentUid);
       await this._connectToStudent(studentUid);
     });
 
@@ -124,7 +141,6 @@ const Broadcaster = {
       const answer = snap.val();
       if (answer && (pc.signalingState === 'have-local-offer' || pc.signalingState === 'stable')) {
         try {
-          // If we're already stable, we might have already set the answer or it's a redundant update
           if (pc.signalingState === 'stable') return;
           
           await pc.setRemoteDescription(new RTCSessionDescription(answer));
@@ -167,6 +183,7 @@ const Broadcaster = {
       pc.close(); 
       delete this.peers[uid]; 
     }
+    this._connectedStudents.delete(uid);
     const roomPath = RTPaths.room(this.roomId);
     rtdb.ref(`${roomPath}/answer_from_${uid}`).off();
     rtdb.ref(`${roomPath}/ice_${uid}_to_broadcaster`).off();
@@ -176,6 +193,10 @@ const Broadcaster = {
     if (this._unsubStudents) {
       rtdb.ref(RTPaths.roomStudents(this.roomId)).off('child_added');
       this._unsubStudents = null;
+    }
+    if (this._unsubPresence) {
+      rtdb.ref(RTPaths.room(this.roomId) + '/students').off('child_added');
+      this._unsubPresence = null;
     }
     Object.keys(this.peers).forEach(uid => this._removePeer(uid));
     if (this.localStream) {
@@ -206,7 +227,6 @@ const Listener = {
 
   async join(roomId, studentUid) {
     this.roomId = roomId;
-    // Don't fully clear remoteAudio here, just reset the source
     if (this.pc) {
       if (this.pc.connectionState !== 'closed') this.pc.close();
       this.pc = null;
@@ -216,16 +236,27 @@ const Listener = {
     this.pc   = pc;
     this._iceBuffer = [];
 
+    // ✅ CRITICAL: Register student in both locations
+    console.log('[Listener] Registering student in both locations...');
+    
+    // Location 1: roomStudents (for broadcaster to detect)
+    const roomStudentsRef = rtdb.ref(RTPaths.roomStudents(roomId) + '/' + studentUid);
+    await roomStudentsRef.set({ uid: studentUid, role: 'student', joinedAt: rtdbTimestamp(), online: true });
+    roomStudentsRef.onDisconnect().remove();
+    
+    // Location 2: studentPresence (for attendance tracking)
     this._presenceRef = rtdb.ref(RTPaths.studentPresence(roomId, studentUid));
     await this._presenceRef.set({ uid: studentUid, role: 'student', joinedAt: rtdbTimestamp(), online: true });
     this._presenceRef.onDisconnect().remove();
+
+    console.log('[Listener] ✅ Student registered, waiting for offer...');
 
     pc.ontrack = (event) => {
       console.log('[Listener] ontrack event: tracks received', event.streams);
       const [stream] = event.streams;
       
       if (!this.remoteAudio) {
-        console.log('[Listener] No audio element found, creating one...');
+        console.log('[Listener] Creating audio element...');
         this.remoteAudio = new Audio();
         this.remoteAudio.autoplay = true;
         this.remoteAudio.playsInline = true; 
@@ -233,18 +264,15 @@ const Listener = {
         document.body.appendChild(this.remoteAudio);
       }
       
-      // CRITICAL: Force set the stream and ensure volume is up
       this.remoteAudio.srcObject = stream;
       this.remoteAudio.volume = 1.0; 
       
-      // Attempt to play, handling mobile autoplay restrictions
       const playPromise = this.remoteAudio.play();
       if (playPromise !== undefined) {
         playPromise.then(() => {
-          console.log('[Listener] Audio playback started successfully');
+          console.log('[Listener] ✅ Audio playback started successfully');
         }).catch(err => {
           console.error('[Listener] Play blocked or failed:', err);
-          // If it fails, we try to resume on the next user click
           Toast.warning('Audio playback blocked. Please click anywhere to enable sound.');
           const resumeAudio = () => {
             this.remoteAudio.play();
@@ -277,7 +305,6 @@ const Listener = {
       if (statusEl) statusEl.textContent = s.text;
       if (qualEl)   { qualEl.textContent = s.quality; qualEl.className = `info-row-value ${s.cls}`; }
       
-      // Auto-reconnect on failure
       if (pc.connectionState === 'failed') {
         console.log('[Listener] Connection failed, attempting to reconnect...');
         setTimeout(() => {
@@ -293,11 +320,13 @@ const Listener = {
       const offer = snap.val();
       if (!offer || pc.signalingState !== 'stable') return;
       try {
+        console.log('[Listener] ✅ Received offer, setting remote description...');
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         const answerPath = `${RTPaths.room(roomId)}/answer_from_${studentUid}`;
         await rtdb.ref(answerPath).set({ type: answer.type, sdp: answer.sdp });
+        console.log('[Listener] ✅ Answer sent back to broadcaster');
         
         while (this._iceBuffer.length > 0) {
           const cand = this._iceBuffer.shift();
