@@ -151,6 +151,14 @@ var COMMON_FACULTIES = {
     'Paediatric Nursing',
     'Community Health Nursing',
   ],
+   'Faculty of Computing': [
+      'Computer science',
+      'Software Engineering',
+      'Cyber-Security',
+      'Data-Science and Artificial intelligence',
+      'Information and Communication Technology',
+      'Informatics and Information System',
+   ],
 };
 
 // Helper to pick relevant faculties for a university
@@ -168,6 +176,7 @@ var STANDARD = [
   'Faculty of Arts',
   'Faculty of Social Sciences',
   'Faculty of Law',
+  'Faculty of computing',
   'Faculty of Education',
   'Faculty of Management Sciences',
   'Faculty of Environmental Sciences',
