@@ -675,7 +675,8 @@ var StudentDashboard = {
           rtdb.ref('rooms/' + roomId + '/students/' + uid).set({
             name: _currentUser ? _currentUser.fullName : 'Student',
             joinedAt: now.getTime(),
-            online: true
+            online: true,
+            role: 'student'
           });
           console.log('[JOIN] Added to realtime DB');
         } catch (e) {
