@@ -26,10 +26,12 @@ const Broadcaster = {
   _unsubStudents: null,
   _unsubPresence: null,
   _connectedStudents: new Set(),
+  _connectingStudents: new Set(),
 
   async start(roomId) {
     this.roomId = roomId;
     this._connectedStudents.clear();
+    this._connectingStudents.clear();
 
     console.log('[Broadcaster] Getting microphone...');
 
@@ -62,27 +64,28 @@ const Broadcaster = {
       startedAt: rtdbTimestamp(),
     });
 
-    // Listen for students joining
+    // Listen for students joining (single source of truth)
     const studentsRef = rtdb.ref(RTPaths.roomStudents(roomId));
     this._unsubStudents = studentsRef.on('child_added', async (snap) => {
       const studentUid = snap.key;
       const studentData = snap.val();
       if (!studentData || studentData.role !== 'student') return;
-      if (this._connectedStudents.has(studentUid)) return;
-      this._connectedStudents.add(studentUid);
+      if (this._connectedStudents.has(studentUid) || this._connectingStudents.has(studentUid)) return;
       console.log('[Broadcaster] Student joined:', studentUid);
       await this._connectToStudent(studentUid);
     });
 
-    const presenceRef = rtdb.ref(RTPaths.room(roomId) + '/students');
-    this._unsubPresence = presenceRef.on('child_added', async (snap) => {
+    // Also listen for value changes to detect reconnections
+    this._unsubPresence = studentsRef.on('child_changed', async (snap) => {
       const studentUid = snap.key;
       const studentData = snap.val();
       if (!studentData || studentData.role !== 'student') return;
-      if (this._connectedStudents.has(studentUid)) return;
-      this._connectedStudents.add(studentUid);
-      console.log('[Broadcaster] Student joined (via presence):', studentUid);
-      await this._connectToStudent(studentUid);
+      // If student reconnects, reset connection
+      if (this._connectedStudents.has(studentUid)) {
+        console.log('[Broadcaster] Student reconnecting:', studentUid);
+        this._removePeer(studentUid);
+        await this._connectToStudent(studentUid);
+      }
     });
 
     AudioAnalyser.start(this.localStream);
@@ -90,84 +93,109 @@ const Broadcaster = {
   },
 
   async _connectToStudent(studentUid) {
-    if (this.peers[studentUid]) {
-      this._removePeer(studentUid);
+    // Prevent duplicate simultaneous connection attempts
+    if (this._connectingStudents.has(studentUid)) {
+      console.log('[Broadcaster] Connection already in progress for:', studentUid);
+      return;
     }
 
-    const pc = new RTCPeerConnection(ICE_SERVERS);
-    this.peers[studentUid] = pc;
+    if (this._connectedStudents.has(studentUid)) {
+      console.log('[Broadcaster] Connection already exists for:', studentUid);
+      return;
+    }
 
-    console.log('[Broadcaster] Creating connection for:', studentUid);
-
-    const iceBuffer = [];
-
-    // ✅ CRITICAL: Add ALL tracks from local stream
-    console.log('[Broadcaster] Adding', this.localStream.getTracks().length, 'tracks to peer');
-    this.localStream.getTracks().forEach((track, idx) => {
-      console.log(`[Broadcaster] Adding track ${idx}:`, track.kind, 'enabled:', track.enabled);
-      pc.addTrack(track, this.localStream);
-    });
-
-    const roomPath = RTPaths.room(this.roomId);
-    const offerPath = `${roomPath}/offer_to_${studentUid}`;
-    const answerPath = `${roomPath}/answer_from_${studentUid}`;
-    const myIcePath = `${roomPath}/ice_broadcaster_to_${studentUid}`;
-    const studentIcePath = `${roomPath}/ice_${studentUid}_to_broadcaster`;
-
-    await Promise.all([
-      rtdb.ref(offerPath).remove(),
-      rtdb.ref(answerPath).remove(),
-      rtdb.ref(myIcePath).remove(),
-      rtdb.ref(studentIcePath).remove(),
-    ]);
-
-    pc.onicecandidate = ({ candidate }) => {
-      if (candidate) {
-        rtdb.ref(myIcePath).push(candidate.toJSON());
-      }
-    };
-
-    pc.onconnectionstatechange = () => {
-      console.log(`[Broadcaster] Connection state for ${studentUid}:`, pc.connectionState);
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        this._removePeer(studentUid);
-      }
-    };
-
-    rtdb.ref(answerPath).on('value', async (snap) => {
-      const answer = snap.val();
-      if (answer && (pc.signalingState === 'have-local-offer' || pc.signalingState === 'stable')) {
-        try {
-          if (pc.signalingState === 'stable') return;
-          await pc.setRemoteDescription(new RTCSessionDescription(answer));
-          console.log(`[Broadcaster] ✅ Answer received from ${studentUid}`);
-          while (iceBuffer.length > 0) {
-            const cand = iceBuffer.shift();
-            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(e => {});
-          }
-        } catch (err) {
-          console.error('[Broadcaster] Error setting remote:', err);
-        }
-      }
-    });
-
-    rtdb.ref(studentIcePath).on('child_added', async (snap) => {
-      const candidate = snap.val();
-      if (!candidate) return;
-      if (pc.remoteDescription && pc.remoteDescription.type) {
-        pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => {});
-      } else {
-        iceBuffer.push(candidate);
-      }
-    });
+    this._connectingStudents.add(studentUid);
 
     try {
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await rtdb.ref(offerPath).set({ type: offer.type, sdp: offer.sdp });
-      console.log(`[Broadcaster] ✅ Offer sent to ${studentUid}`);
-    } catch (err) {
-      console.error('[Broadcaster] Offer failed:', err);
+      if (this.peers[studentUid]) {
+        this._removePeer(studentUid);
+      }
+
+      const pc = new RTCPeerConnection(ICE_SERVERS);
+      this.peers[studentUid] = pc;
+
+      console.log('[Broadcaster] Creating connection for:', studentUid);
+
+      const iceBuffer = [];
+      let offerSent = false;
+
+      // ✅ CRITICAL: Add ALL tracks from local stream
+      console.log('[Broadcaster] Adding', this.localStream.getTracks().length, 'tracks to peer');
+      this.localStream.getTracks().forEach((track, idx) => {
+        console.log(`[Broadcaster] Adding track ${idx}:`, track.kind, 'enabled:', track.enabled);
+        pc.addTrack(track, this.localStream);
+      });
+
+      const roomPath = RTPaths.room(this.roomId);
+      const offerPath = `${roomPath}/offer_to_${studentUid}`;
+      const answerPath = `${roomPath}/answer_from_${studentUid}`;
+      const myIcePath = `${roomPath}/ice_broadcaster_to_${studentUid}`;
+      const studentIcePath = `${roomPath}/ice_${studentUid}_to_broadcaster`;
+
+      await Promise.all([
+        rtdb.ref(offerPath).remove(),
+        rtdb.ref(answerPath).remove(),
+        rtdb.ref(myIcePath).remove(),
+        rtdb.ref(studentIcePath).remove(),
+      ]);
+
+      pc.onicecandidate = ({ candidate }) => {
+        if (candidate && offerSent) {
+          rtdb.ref(myIcePath).push(candidate.toJSON());
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        console.log(`[Broadcaster] Connection state for ${studentUid}:`, pc.connectionState);
+        if (pc.connectionState === 'failed') {
+          console.warn(`[Broadcaster] Connection FAILED for ${studentUid}, will retry on reconnect`);
+          this._removePeer(studentUid);
+        } else if (pc.connectionState === 'closed') {
+          this._removePeer(studentUid);
+        } else if (pc.connectionState === 'connected') {
+          console.log(`[Broadcaster] ✅ Connection ESTABLISHED for ${studentUid}`);
+        }
+      };
+
+      rtdb.ref(answerPath).on('value', async (snap) => {
+        const answer = snap.val();
+        if (answer && pc.signalingState === 'have-local-offer') {
+          try {
+            await pc.setRemoteDescription(new RTCSessionDescription(answer));
+            console.log(`[Broadcaster] ✅ Answer received from ${studentUid}`);
+            while (iceBuffer.length > 0) {
+              const cand = iceBuffer.shift();
+              await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(e => {});
+            }
+          } catch (err) {
+            console.error('[Broadcaster] Error setting remote:', err);
+          }
+        }
+      });
+
+      rtdb.ref(studentIcePath).on('child_added', async (snap) => {
+        const candidate = snap.val();
+        if (!candidate) return;
+        if (pc.remoteDescription && pc.remoteDescription.type) {
+          pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => {});
+        } else {
+          iceBuffer.push(candidate);
+        }
+      });
+
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await rtdb.ref(offerPath).set({ type: offer.type, sdp: offer.sdp });
+        offerSent = true;
+        this._connectedStudents.add(studentUid);
+        console.log(`[Broadcaster] ✅ Offer sent to ${studentUid}`);
+      } catch (err) {
+        console.error('[Broadcaster] Offer failed:', err);
+        this._removePeer(studentUid);
+      }
+    } finally {
+      this._connectingStudents.delete(studentUid);
     }
   },
 
@@ -178,6 +206,7 @@ const Broadcaster = {
       delete this.peers[uid];
     }
     this._connectedStudents.delete(uid);
+    this._connectingStudents.delete(uid);
   },
 
   async stop() {
@@ -185,7 +214,7 @@ const Broadcaster = {
       rtdb.ref(RTPaths.roomStudents(this.roomId)).off('child_added');
     }
     if (this._unsubPresence) {
-      rtdb.ref(RTPaths.room(this.roomId) + '/students').off('child_added');
+      rtdb.ref(RTPaths.roomStudents(this.roomId)).off('child_changed');
     }
     Object.keys(this.peers).forEach(uid => this._removePeer(uid));
     if (this.localStream) {
@@ -428,7 +457,7 @@ const AudioAnalyser = {
       }
       const filled = Math.round(pct * this.SEGMENTS);
       [...bars.children].forEach((seg, i) => {
-        seg.className = 'audio-bar-segment' + (i < filled ? ' active' : '');
+        seg.style.opacity = i < filled ? '1' : '0.2';
       });
     };
     draw();
@@ -438,7 +467,9 @@ const AudioAnalyser = {
     if (this.animFrame) cancelAnimationFrame(this.animFrame);
     if (this.source) this.source.disconnect();
     if (this.ctx) this.ctx.close();
-    this.ctx = this.analyser = this.source = this.animFrame = null;
+    this.ctx = null;
+    this.analyser = null;
+    this.source = null;
   },
 };
 
