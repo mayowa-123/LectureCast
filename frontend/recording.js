@@ -1,6 +1,6 @@
-// LectureCast Recording Module
+// LectureCast Recording Module - FIXED
 // Captures lecture audio stream and saves directly to phone
-// Works with existing Listener WebRTC stream - NO modifications needed
+// Uses the analyzer stream which is recording-safe
 
 class LectureRecorder {
   constructor() {
@@ -11,6 +11,7 @@ class LectureRecorder {
     this.timerInterval = null;
     this.audioStream = null;
     this.listeningStarted = false;
+    this.analyzerStream = null; // ✅ NEW: Use analyzer stream
     
     this.initElements();
     this.attachListeners();
@@ -26,8 +27,12 @@ class LectureRecorder {
   }
 
   attachListeners() {
-    this.startBtn.addEventListener('click', () => this.startRecording());
-    this.stopBtn.addEventListener('click', () => this.stopRecording());
+    if (this.startBtn) {
+      this.startBtn.addEventListener('click', () => this.startRecording());
+    }
+    if (this.stopBtn) {
+      this.stopBtn.addEventListener('click', () => this.stopRecording());
+    }
     
     // Show recording section when student starts listening
     const startListeningBtn = document.getElementById('startListeningBtn');
@@ -45,14 +50,51 @@ class LectureRecorder {
     }
   }
 
+  // ✅ NEW: Called when audio is ready
+  onAudioReady() {
+    console.log('[Recording] Audio stream is ready');
+    // Try to create analyzer stream
+    this.createAnalyzerStream();
+  }
+
+  // ✅ NEW: Create a recordable stream using Web Audio API
+  createAnalyzerStream() {
+    try {
+      if (window.Listener && window.Listener._audioContext && window.Listener.remoteAudio) {
+        const ctx = window.Listener._audioContext;
+        const audio = window.Listener.remoteAudio;
+
+        // Create audio context if not exists
+        if (!ctx || ctx.state === 'closed') return;
+
+        // Create a destination to capture audio
+        const destination = ctx.createMediaStreamDestination();
+        
+        // Connect the audio element to the destination
+        // We need to create a source from the audio stream
+        if (audio.srcObject) {
+          const source = ctx.createMediaStreamSource(audio.srcObject);
+          source.connect(destination);
+          this.analyzerStream = destination.stream;
+          console.log('[Recording] ✅ Analyzer stream created and ready to record');
+        }
+      }
+    } catch (e) {
+      console.warn('[Recording] Could not create analyzer stream:', e);
+    }
+  }
+
   // Monitor for Listener stream becoming available
   monitorListenerStream() {
     const checkInterval = setInterval(() => {
-      // Check if Listener exists and has a remote audio stream
-      if (window.Listener && window.Listener.remoteAudio && window.Listener.remoteAudio.srcObject) {
+      // ✅ FIX: Check for analyzer stream first
+      if (window.Listener && window.Listener._audioContext && !this.analyzerStream) {
+        this.createAnalyzerStream();
+      }
+      // Fallback to old method for compatibility
+      if (!this.audioStream && window.Listener && window.Listener.remoteAudio && window.Listener.remoteAudio.srcObject) {
         this.audioStream = window.Listener.remoteAudio.srcObject;
-        console.log('[Recording] Lecture stream detected and ready');
-        clearInterval(checkInterval);
+        console.log('[Recording] Lecture stream detected (fallback)');
       }
     }, 500);
     
@@ -62,16 +104,23 @@ class LectureRecorder {
 
   async startRecording() {
     try {
-      // Check if stream is available
-      if (!this.audioStream) {
-        // Try one more time to get the stream
-        if (window.Listener && window.Listener.remoteAudio && window.Listener.remoteAudio.srcObject) {
-          this.audioStream = window.Listener.remoteAudio.srcObject;
-        }
+      // ✅ FIX: Try analyzer stream first (safe for recording)
+      if (!this.analyzerStream && window.Listener && window.Listener._audioContext) {
+        this.createAnalyzerStream();
       }
 
-      if (!this.audioStream) {
-        this.showStatus('Lecture stream not ready. Please ensure lecture is playing.', 'error');
+      const streamToRecord = this.analyzerStream || this.audioStream;
+
+      if (!streamToRecord) {
+        this.showStatus('⏳ Lecture stream loading... Try again in a moment', 'error');
+        console.warn('[Recording] No stream available. Waiting for lecturer...');
+        return;
+      }
+
+      // Check if stream has audio tracks
+      const audioTracks = streamToRecord.getAudioTracks();
+      if (!audioTracks || audioTracks.length === 0) {
+        this.showStatus('❌ No audio stream. Ensure lecturer is speaking.', 'error');
         return;
       }
 
@@ -80,12 +129,13 @@ class LectureRecorder {
       // Determine best MIME type
       const mimeType = this.getOptimalMimeType();
       
-      // Create MediaRecorder with the lecture stream
-      this.mediaRecorder = new MediaRecorder(this.audioStream, { mimeType });
+      // Create MediaRecorder with the stream
+      this.mediaRecorder = new MediaRecorder(streamToRecord, { mimeType });
 
       this.mediaRecorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           this.recordedChunks.push(event.data);
+          console.log('[Recording] Chunk received:', event.data.size, 'bytes');
         }
       };
 
@@ -109,7 +159,7 @@ class LectureRecorder {
       // Start timer
       this.startTimer();
 
-      console.log('[Recording] Started recording lecture');
+      console.log('[Recording] Started recording with stream type:', this.analyzerStream ? 'analyzer' : 'fallback');
 
     } catch (err) {
       console.error('[Recording] Start error:', err);
@@ -138,12 +188,12 @@ class LectureRecorder {
     // Save file after chunks are processed
     setTimeout(() => {
       this.saveRecordingToPhone();
-    }, 300);
+    }, 500);
   }
 
   saveRecordingToPhone() {
     if (this.recordedChunks.length === 0) {
-      this.showStatus('No audio recorded', 'error');
+      this.showStatus('❌ No audio recorded. Try recording again.', 'error');
       return;
     }
 
@@ -151,6 +201,11 @@ class LectureRecorder {
       const mimeType = this.getOptimalMimeType();
       const blob = new Blob(this.recordedChunks, { type: mimeType });
       
+      if (blob.size < 1000) {
+        this.showStatus('❌ Recording too short. Try again.', 'error');
+        return;
+      }
+
       // Determine file extension
       const fileExtension = mimeType.includes('webm') ? 'webm' : 'mp4';
       
@@ -174,8 +229,9 @@ class LectureRecorder {
       this.recordedChunks = [];
       this.timerDisplay.textContent = '00:00';
       
-      console.log('[Recording] Saved:', filename, 'Size:', (blob.size / 1024 / 1024).toFixed(2) + 'MB');
-      this.showStatus(`✓ Recording saved: ${filename}`, 'success');
+      const sizeMB = (blob.size / 1024 / 1024).toFixed(2);
+      console.log('[Recording] Saved:', filename, 'Size:', sizeMB + 'MB');
+      this.showStatus(`✅ Recording saved: ${filename} (${sizeMB}MB)`, 'success');
     } catch (err) {
       console.error('[Recording] Save error:', err);
       this.showStatus('Error saving recording: ' + err.message, 'error');
@@ -193,7 +249,10 @@ class LectureRecorder {
   }
 
   getOptimalMimeType() {
-    // Prefer WebM
+    // Prefer WebM with Opus codec
+    if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+      return 'audio/webm;codecs=opus';
+    }
     if (MediaRecorder.isTypeSupported('audio/webm')) {
       return 'audio/webm';
     }
@@ -202,10 +261,12 @@ class LectureRecorder {
       return 'audio/mp4';
     }
     // Last resort
-    return 'audio/webm;codecs=opus';
+    return '';
   }
 
   showStatus(message, type = 'info') {
+    if (!this.statusDisplay) return;
+    
     this.statusDisplay.textContent = message;
     this.statusDisplay.style.display = 'block';
     

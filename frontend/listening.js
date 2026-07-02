@@ -1,5 +1,5 @@
 /* ============================================================
-   LectureCast — listening.js (WITH ATTENDANCE PANEL)
+   LectureCast — listening.js (FIXED - AUDIO WORKING)
    Lecturer can see all students currently in class
    ============================================================ */
 
@@ -99,28 +99,19 @@ var ListeningScreen = {
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     if (!uid) { Toast.error('Please sign in first.'); return; }
     
-    // 1. Create/Unlock audio element immediately on user interaction
-    if (!Listener.remoteAudio) {
-      console.log('[Listening] Pre-creating audio element to unlock autoplay');
-      Listener.remoteAudio = new Audio();
-      Listener.remoteAudio.autoplay = true;
-      Listener.remoteAudio.playsInline = true;
-      Listener.remoteAudio.style.display = 'none';
-      document.body.appendChild(Listener.remoteAudio);
-      
-      // Silent play to "unlock" audio context
-      Listener.remoteAudio.play().catch(function() {
-        console.log('[Listening] Audio unlock attempt (expected to fail if no source)');
-      });
+    // ✅ FIX: Pre-create audio element on user interaction (unlocks autoplay)
+    console.log('[Listening] User clicked Start Listening - initializing audio');
+    if (window.Listener && window.Listener.initAudioElement) {
+      window.Listener.initAudioElement();
     }
 
     try {
-      console.log('[Listening] User clicked Start Listening');
+      console.log('[Listening] Joining WebRTC room...');
       await Listener.join(this.roomId, uid);
       this._isListening = true;
       var btn = document.getElementById('startListeningBtn');
       if (btn) btn.classList.add('hidden');
-      Toast.success('Joined! Audio will start playing.');
+      Toast.success('Connected! Audio will start automatically.');
     } catch(err) {
       Toast.error('Could not connect: ' + (err.message || 'Check your connection.'));
       console.error('[Listening] Error:', err);

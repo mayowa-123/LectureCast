@@ -1,5 +1,5 @@
 /* ============================================================
-   LectureCast — webrtc.js (FINAL - AUDIO GUARANTEED)
+   LectureCast — webrtc.js (FIXED - AUDIO GUARANTEED)
    WebRTC audio: FORCES tracks to be sent and received
    ============================================================ */
 
@@ -248,6 +248,19 @@ const Listener = {
   _presenceRef: null,
   latencyMs: 0,
   _iceBuffer: [],
+  _audioContext: null,
+
+  // ✅ NEW: Pre-initialize audio element (called from listening.js on user click)
+  initAudioElement() {
+    if (this.remoteAudio) return; // Already created
+    console.log('[Listener] 🎯 Pre-creating audio element for autoplay unlock');
+    this.remoteAudio = new Audio();
+    this.remoteAudio.autoplay = true;
+    this.remoteAudio.playsInline = true;
+    this.remoteAudio.style.display = 'none';
+    this.remoteAudio.style.pointerEvents = 'none';
+    document.body.appendChild(this.remoteAudio);
+  },
 
   async join(roomId, studentUid) {
     this.roomId = roomId;
@@ -279,22 +292,42 @@ const Listener = {
       console.log('[Listener] ✅✅✅ ONTRACK FIRED! Tracks received:', event.streams.length);
       const [stream] = event.streams;
 
+      // �� FIX: Ensure audio element exists
       if (!this.remoteAudio) {
-        console.log('[Listener] Creating audio element');
-        this.remoteAudio = new Audio();
-        this.remoteAudio.autoplay = true;
-        this.remoteAudio.playsInline = true;
-        this.remoteAudio.style.display = 'none';
-        document.body.appendChild(this.remoteAudio);
+        console.log('[Listener] ⚠️ Audio element not pre-created! Creating now (may fail autoplay)');
+        this.initAudioElement();
       }
 
       this.remoteAudio.srcObject = stream;
       this.remoteAudio.volume = 1.0;
 
+      // ✅ FIX: Create audio context for recording
+      try {
+        if (!this._audioContext) {
+          this._audioContext = new (window.AudioContext || window.webkitAudioContext)();
+          console.log('[Listener] 🎤 Audio context created');
+        }
+        
+        // Try to resume immediately
+        if (this._audioContext.state === 'suspended') {
+          this._audioContext.resume().then(() => {
+            console.log('[Listener] ✅ Audio context resumed');
+          }).catch(e => {
+            console.log('[Listener] Audio context will resume on user interaction');
+          });
+        }
+      } catch (e) {
+        console.warn('[Listener] Could not create audio context:', e);
+      }
+
       const playPromise = this.remoteAudio.play();
       if (playPromise !== undefined) {
         playPromise.then(() => {
           console.log('[Listener] ✅ Audio PLAYING');
+          // Notify recording module that audio is ready
+          if (window.lectureRecorder) {
+            window.lectureRecorder.onAudioReady();
+          }
         }).catch(err => {
           console.error('[Listener] Play error:', err);
           Toast.warning('Click screen to enable audio');
@@ -387,6 +420,10 @@ const Listener = {
       this.remoteAudio = null;
     }
     if (this._latencyInterval) clearInterval(this._latencyInterval);
+    if (this._audioContext) {
+      this._audioContext.close();
+      this._audioContext = null;
+    }
     AudioAnalyser.stop();
   },
 
