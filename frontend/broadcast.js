@@ -261,15 +261,29 @@ var BroadcastScreen = {
     if (!text) { Toast.error('Notes cannot be empty.'); return; }
 
     var btn = document.getElementById('updateNotesBtn');
+    var path = RTPaths.roomNotes(this.roomId);
+    var payload = { content: text, updatedAt: Date.now() };
     setLoading(btn, true);
     try {
-      await rtdb.ref(RTPaths.roomNotes(this.roomId)).set({
-        content:   text,
-        updatedAt: firebase.database.ServerValue.TIMESTAMP,
-      });
-      Toast.success('Notes updated for all students.');
+      if (window.LectureCastOfflineUI) {
+        await window.LectureCastOfflineUI.cacheRtdbSnapshot('notes:' + this.roomId, payload, this.roomId, path);
+      }
+      if (navigator.onLine === false) {
+        if (!window.LectureCastOfflineUI) throw new Error('Offline storage unavailable');
+        await window.LectureCastOfflineUI.queueRtdbSet(path, payload, 'notes:' + this.roomId);
+        Toast.success('Notes saved on this device. They will publish when online.');
+      } else {
+        try {
+          await rtdb.ref(path).set(payload);
+          Toast.success('Notes updated for all students.');
+        } catch (networkError) {
+          if (!window.LectureCastOfflineUI) throw networkError;
+          await window.LectureCastOfflineUI.queueRtdbSet(path, payload, 'notes:' + this.roomId);
+          Toast.success('Notes saved locally. They will publish when online.');
+        }
+      }
     } catch(e) {
-      Toast.error('Could not update notes.');
+      Toast.error('Could not save notes on this device.');
     } finally {
       setLoading(btn, false);
     }

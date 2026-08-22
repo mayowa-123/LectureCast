@@ -168,11 +168,29 @@ var ProfileScreen = {
   _savePref: async function(key, value) {
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     if (!uid) return;
+    var update = {};
+    update['preferences.' + key] = value;
+    update['updatedAt'] = Date.now();
     try {
-      var update = {};
-      update['preferences.' + key] = value;
-      update['updatedAt'] = serverTimestamp();
-      await db.collection(Collections.USERS).doc(uid).update(update);
+      if (window.LectureCastOffline) {
+        var cached = Object.assign({}, this.profile || {});
+        cached.preferences = Object.assign({}, cached.preferences || {});
+        cached.preferences[key] = value;
+        await window.LectureCastOffline.put('profile', uid, cached, { uid: uid });
+      }
+      if (navigator.onLine === false) {
+        if (!window.LectureCastOfflineUI) throw new Error('Offline storage unavailable');
+        await window.LectureCastOfflineUI.queueFirestoreUpdate(Collections.USERS, uid, update, 'profile-preference:' + uid + ':' + key);
+        Toast.success('Preference saved on this device.');
+        return;
+      }
+      try {
+        await db.collection(Collections.USERS).doc(uid).update(update);
+      } catch (networkError) {
+        if (!window.LectureCastOfflineUI) throw networkError;
+        await window.LectureCastOfflineUI.queueFirestoreUpdate(Collections.USERS, uid, update, 'profile-preference:' + uid + ':' + key);
+        Toast.success('Preference saved locally. It will sync when online.');
+      }
     } catch(e) { console.warn('Pref save failed:', e); }
   },
 

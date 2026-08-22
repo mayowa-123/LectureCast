@@ -31,6 +31,15 @@ window._lcDb      = firebase.firestore();
 window._lcRtdb    = firebase.database();
 window._lcStorage = firebase.storage();
 
+// ── Durable browser persistence ───────────────────────────────
+// Firestore keeps synchronized data available across reloads and brief
+// connection loss. The IndexedDB outbox handles actions that must replay.
+window._lcDb.enablePersistence({ synchronizeTabs: true }).catch(function(error) {
+  if (error && error.code !== 'failed-precondition' && error.code !== 'unimplemented') {
+    console.warn('[LectureCast] Firestore persistence unavailable:', error);
+  }
+});
+
 // ── Auth persistence ──────────────────────────────────────────
 window._lcAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
 

@@ -631,70 +631,58 @@ var StudentDashboard = {
   /**
    * Actually join the room
    */
-  _joinRoom: function(roomId, courseCode) {
+  _joinRoom: async function(roomId, courseCode) {
     var self = this;
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
-    
     console.log('[JOIN] Joining room:', roomId, 'uid:', uid);
-    
     if (!uid) {
       alert('Error: Not logged in. Please refresh and log in again.');
       return;
     }
 
     alert('Joining class...');
-
     var now = new Date();
+    var studentName = _currentUser ? _currentUser.fullName : 'Student';
+    var enrollment = {
+      studentId: uid,
+      studentName: studentName,
+      status: 'active',
+      joinedAt: now,
+      joinedAtTimestamp: now.getTime(),
+      role: 'student'
+    };
+    var enrollmentPath = 'rooms/' + roomId + '/enrollments/' + uid;
+    var presencePath = 'rooms/' + roomId + '/students/' + uid;
+    var presence = { name: studentName, joinedAt: now.getTime(), online: true, role: 'student' };
 
-    // 1. Create enrollment
-    db.collection(Collections.ROOMS)
-      .doc(roomId)
-      .collection('enrollments')
-      .doc(uid)
-      .set({
-        studentId: uid,
-        studentName: _currentUser ? _currentUser.fullName : 'Student',
-        status: 'active',
-        joinedAt: now,
-        joinedAtTimestamp: now.getTime(),
-        role: 'student'
-      }, { merge: true })
-      .then(function() {
-        console.log('[JOIN] Enrollment created successfully');
-        
-        // 2. Update student count
-        db.collection(Collections.ROOMS).doc(roomId).update({
-          studentCount: firebase.firestore.FieldValue.increment(1)
-        }).catch(function(err) {
-          console.warn('[JOIN] Failed to update student count:', err);
-        });
-
-        // 3. Add to realtime DB for live updates
+    try {
+      if (window.LectureCastOffline) {
+        await window.LectureCastOffline.put('enrollment', roomId + ':' + uid, enrollment, { roomId: roomId, uid: uid });
+      }
+      if (navigator.onLine === false) {
+        if (!window.LectureCastOfflineUI) throw new Error('Offline storage unavailable');
+        await window.LectureCastOfflineUI.queueFirestorePathSet(enrollmentPath, enrollment, { merge: true }, 'enrollment:' + roomId + ':' + uid);
+        await window.LectureCastOfflineUI.queueRtdbSet(presencePath, presence, 'presence:' + roomId + ':' + uid);
+        alert('Joined locally. Your enrollment will sync when you are online.');
+      } else {
         try {
-          var rtdb = window.LectureCastFirebase.rtdb;
-          rtdb.ref('rooms/' + roomId + '/students/' + uid).set({
-            name: _currentUser ? _currentUser.fullName : 'Student',
-            joinedAt: now.getTime(),
-            online: true,
-            role: 'student'
-          });
-          console.log('[JOIN] Added to realtime DB');
-        } catch (e) {
-          console.warn('[JOIN] Realtime DB not available:', e);
+          await db.collection(Collections.ROOMS).doc(roomId).collection('enrollments').doc(uid).set(enrollment, { merge: true });
+          await window.LectureCastFirebase.rtdb.ref(presencePath).set(presence);
+          alert('✅ Joined successfully! Redirecting...');
+        } catch (networkError) {
+          if (!window.LectureCastOfflineUI) throw networkError;
+          await window.LectureCastOfflineUI.queueFirestorePathSet(enrollmentPath, enrollment, { merge: true }, 'enrollment:' + roomId + ':' + uid);
+          await window.LectureCastOfflineUI.queueRtdbSet(presencePath, presence, 'presence:' + roomId + ':' + uid);
+          alert('Joined locally. Your enrollment will sync when you are online.');
         }
-
-        alert('✅ Joined successfully! Redirecting...');
-        
-        // 4. Redirect to listening room
-        setTimeout(function() {
-          console.log('[JOIN] Redirecting to listening room');
-          window.location.href = 'listening-room.html?roomId=' + roomId;
-        }, 1000);
-      })
-      .catch(function(err) {
-        console.error('[JOIN] Failed to join:', err);
-        alert('❌ Error: ' + err.message);
-      });
+      }
+      setTimeout(function() {
+        window.location.href = 'listening-room.html?roomId=' + roomId;
+      }, 1000);
+    } catch (err) {
+      console.error('[JOIN] Failed to save enrollment:', err);
+      alert('❌ Could not save your enrollment on this device.');
+    }
   }
 };
 

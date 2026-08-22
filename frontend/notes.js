@@ -37,28 +37,34 @@ var NotesScreen = {
 
   _listenNotes: function() {
     var self = this;
-    this._ref = rtdb.ref(RTPaths.roomNotes(this.roomId));
-    this._ref.on('value', function(snap) {
-      var data = snap.val();
+    var applyData = function(data) {
       if (!data) {
-        // No notes yet — show placeholder
         var el = document.getElementById('notesContent');
         if (el) el.innerHTML = '<p style="color:var(--text-muted); font-style:italic">Waiting for lecturer to start typing notes…</p><span class="typing-cursor"></span>';
         return;
       }
-
       self.content = data.content || '';
       self._renderContent(self.content);
-
-      // Update "last updated" timestamp
       var updEl = document.getElementById('lastUpdated');
       if (updEl && data.updatedAt) {
         var ago = Math.round((Date.now() - data.updatedAt) / 60000);
         var agoStr = ago < 1 ? 'just now' : ago + ' min ago';
         updEl.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated: ' + agoStr;
       }
-
       self._flashCursor();
+    };
+    if (window.LectureCastOffline) {
+      window.LectureCastOffline.get('rtdb:snapshot', 'notes:' + this.roomId)
+        .then(function(row) { if (row) applyData(row.data); })
+        .catch(function() {});
+    }
+    this._ref = rtdb.ref(RTPaths.roomNotes(this.roomId));
+    this._ref.on('value', function(snap) {
+      var data = snap.val();
+      applyData(data);
+      if (data && window.LectureCastOffline) {
+        window.LectureCastOffline.put('rtdb:snapshot', 'notes:' + self.roomId, data, { roomId: self.roomId, path: RTPaths.roomNotes(self.roomId) }).catch(function() {});
+      }
     });
   },
 

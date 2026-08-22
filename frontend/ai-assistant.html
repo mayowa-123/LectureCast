@@ -246,6 +246,8 @@
             font-size: 13px;
         }
     </style>
+  <link rel="stylesheet" href="offline.css">
+  <link rel="manifest" href="manifest.json">
 </head>
 <body>
     <div class="container">
@@ -521,5 +523,7 @@
             document.getElementById('notes-output').innerHTML = html;
         });
     </script>
+  <script src="offline-store.js"></script>
+  <script src="offline-ui.js"></script>
 </body>
 </html>

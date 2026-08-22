@@ -57,12 +57,24 @@ var QAScreen = {
 
   _listenQuestions: function() {
     var self = this;
+    if (window.LectureCastOffline) {
+      window.LectureCastOffline.list('rtdb:question', this.roomId).then(function(rows) {
+        if (!rows.length) return;
+        self.questions = rows.map(function(row) { return Object.assign({ id: row.id, pending: true }, row.data); });
+        self._render();
+      }).catch(function() {});
+    }
     this._ref = rtdb.ref(RTPaths.roomQuestions(this.roomId));
     this._ref.on('value', function(snap) {
-      self.questions = [];
+      var remoteQuestions = [];
       snap.forEach(function(child) {
-        self.questions.push(Object.assign({ id: child.key }, child.val()));
+        remoteQuestions.push(Object.assign({ id: child.key }, child.val()));
+        if (window.LectureCastOffline) {
+          window.LectureCastOffline.put('rtdb:question', child.key, child.val(), { roomId: self.roomId, path: RTPaths.roomQuestions(self.roomId) + '/' + child.key, pending: false }).catch(function() {});
+        }
       });
+      if (!remoteQuestions.length && navigator.onLine === false) return;
+      self.questions = remoteQuestions;
       self._render();
     });
   },
@@ -139,24 +151,45 @@ var QAScreen = {
 
     var uid  = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     var name = _currentUser ? _currentUser.fullName : 'Student';
-
+    var questionId = 'lc-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    var payload = {
+      studentId: uid || 'anonymous',
+      studentName: name,
+      text: text,
+      timestamp: Date.now(),
+      likes: 0,
+      likedBy: {},
+      answered: false
+    };
+    var path = RTPaths.roomQuestions(this.roomId) + '/' + questionId;
     var btn = document.getElementById('sendQuestionBtn');
     setLoading(btn, true);
 
     try {
-      await rtdb.ref(RTPaths.roomQuestions(this.roomId)).push({
-        studentId:   uid || 'anonymous',
-        studentName: name,
-        text:        text,
-        timestamp:   firebase.database.ServerValue.TIMESTAMP,
-        likes:       0,
-        likedBy:     {},
-        answered:    false,
-      });
+      if (window.LectureCastOffline) {
+        await window.LectureCastOffline.put('rtdb:question', questionId, payload, { roomId: this.roomId, path: path, pending: true });
+      }
+      if (navigator.onLine === false) {
+        if (!window.LectureCastOfflineUI) throw new Error('Offline storage unavailable');
+        await window.LectureCastOfflineUI.queueRtdbSet(path, payload, 'question:' + questionId);
+        this.questions.push(Object.assign({ id: questionId, pending: true }, payload));
+        this._render();
+        Toast.success('Question saved on this device. It will send when online.');
+      } else {
+        try {
+          await rtdb.ref(path).set(payload);
+          Toast.success('Question sent!');
+        } catch (networkError) {
+          if (!window.LectureCastOfflineUI) throw networkError;
+          await window.LectureCastOfflineUI.queueRtdbSet(path, payload, 'question:' + questionId);
+          this.questions.push(Object.assign({ id: questionId, pending: true }, payload));
+          this._render();
+          Toast.success('Question saved locally. It will send when online.');
+        }
+      }
       if (input) input.value = '';
-      Toast.success('Question sent!');
     } catch(e) {
-      Toast.error('Could not send question.');
+      Toast.error('Could not save question on this device.');
     } finally {
       setLoading(btn, false);
     }
