@@ -97,7 +97,11 @@ var LocationService = {
           });
         },
         function(error) {
-          reject(new Error('Location permission denied: ' + error.message));
+          var reason = error.code === 1 ? 'Location permission denied'
+                       : error.code === 2 ? 'Location unavailable (turn on GPS)'
+                       : error.code === 3 ? 'Location timed out'
+                       : 'Location error';
+          reject(new Error(reason + ': ' + error.message));
         },
         {
           enableHighAccuracy: true,
