@@ -60,12 +60,13 @@ var BroadcastScreen = {
         throw new Error('RoomsModule not loaded. Please refresh the page.');
       }
       await Broadcaster.start(this.roomId);
-      await RoomsModule.startBroadcast(this.roomId);
-      this.startTime = Date.now();
-      
-      // ✅ NEW: Capture lecturer location automatically
+
+      // Capture lecturer location BEFORE the room goes live so students never see it without coordinates
       console.log('[Broadcast] Starting location capture...');
       await this._captureAndSaveLecturerLocation();
+
+      await RoomsModule.startBroadcast(this.roomId);
+      this.startTime = Date.now();
       
       // Initialize AI Speech-to-Text with the same stream to avoid mic contention
       if (typeof speechToText !== 'undefined') {
@@ -121,7 +122,7 @@ var BroadcastScreen = {
     } catch(err) {
       console.error('[Location] Error:', err.message);
       
-      if (err.message.includes('permission')) {
+      if (err.message.includes('permission denied')) {
         Toast.warning('Location permission denied. Geofencing disabled. Students can join without distance check.');
       } else {
         Toast.warning('Could not get location. Geofencing disabled.');
