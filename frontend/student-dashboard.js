@@ -447,7 +447,7 @@ var StudentDashboard = {
           </div>
           <div class="available-room-actions">
             <span class="room-code">${r.code || ''}</span>
-            <button class="btn btn-primary btn-sm" onclick="StudentDashboard.askForCode('${r.id}', '${r.courseCode}', '${r.code}', ${r.roomLat || 0}, ${r.roomLng || 0})">
+            <button class="btn btn-primary btn-sm" onclick="StudentDashboard.askForCode('${r.id}', '${r.courseCode}', '${r.code}', ${typeof r.roomLat === 'number' ? r.roomLat : 'null'}, ${typeof r.roomLng === 'number' ? r.roomLng : 'null'})">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
               </svg>
@@ -493,7 +493,10 @@ var StudentDashboard = {
     db.collection(Collections.ROOMS).where('code', '==', code).limit(1).get().then(function(snap) {
       if (!snap.empty) {
         var room = snap.docs[0];
-        self.askForCode(room.id, room.data().courseCode, code, room.data().roomLat || 0, room.data().roomLng || 0);
+        var rd = room.data();
+        self.askForCode(room.id, rd.courseCode, code,
+          typeof rd.roomLat === 'number' ? rd.roomLat : null,
+          typeof rd.roomLng === 'number' ? rd.roomLng : null);
       } else {
         Toast.error('Room not found');
       }
@@ -543,6 +546,21 @@ var StudentDashboard = {
     `;
     document.body.appendChild(dialog);
 
+    // If the lecturer's location was never saved for this room, skip the distance check
+    // (previously this fell back to 0,0 which caused "1046km away" errors)
+    var hasRoomLocation = typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng);
+    if (!hasRoomLocation) {
+      document.getElementById('joinStatus').innerHTML = 'ℹ️ No class location set. Distance check skipped.';
+      var noLocBtn = document.getElementById('joinConfirmBtn');
+      noLocBtn.onclick = function() {
+        var inputCode = document.getElementById('codeInput').value.toUpperCase();
+        if (inputCode !== expectedCode) { alert('Invalid code'); return; }
+        self._joinRoom(roomId, courseCode);
+        document.getElementById('joinRoomDialog').remove();
+      };
+      return;
+    }
+
     // Get user location
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
@@ -551,7 +569,11 @@ var StudentDashboard = {
           var userLng = position.coords.longitude;
           
           // Check distance (1km = ~0.009 degrees)
-          var distance = Math.sqrt(Math.pow(userLat - lat, 2) + Math.pow(userLng - lng, 2)) * 111; // km
+          var toRad = function(d) { return d * Math.PI / 180; };
+          var dLat = toRad(lat - userLat), dLng = toRad(lng - userLng);
+          var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                  Math.cos(toRad(userLat)) * Math.cos(toRad(lat)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+          var distance = 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)); // km (haversine)
           var statusEl = document.getElementById('joinStatus');
           var joinBtn = document.getElementById('joinConfirmBtn');
           
