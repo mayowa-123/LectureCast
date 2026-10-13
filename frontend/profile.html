@@ -25,12 +25,6 @@
   <header class="app-bar">
     <h1 class="app-bar-title">Profile &amp; Settings</h1>
     <div class="app-bar-actions">
-      <button class="app-bar-btn" id="editProfileBtn" aria-label="Settings">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="3"/>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-        </svg>
-      </button>
     </div>
   </header>
 
@@ -40,32 +34,22 @@
     <div class="profile-header-card">
       <div class="profile-avatar-row">
         <div style="position:relative">
-          <div class="avatar avatar-xl" id="profileAvatarInitials" style="background:var(--primary)">DR</div>
-          <button
-            id="changeAvatarBtn"
-            style="position:absolute; bottom:0; right:0; width:26px; height:26px; border-radius:50%; background:var(--primary); display:flex; align-items:center; justify-content:center; border:2px solid var(--bg)"
-            aria-label="Change photo"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-              <circle cx="12" cy="13" r="4"/>
-            </svg>
-          </button>
+          <div class="avatar avatar-xl" id="profileAvatarInitials" style="background:var(--primary)"></div>
         </div>
         <div>
-          <div class="profile-name" id="profileName">Dr. Michael Anderson</div>
-          <div class="profile-email" id="profileEmail">m.anderson@stateuniv.edu</div>
+          <div class="profile-name" id="profileName">Loading...</div>
+          <div class="profile-email" id="profileEmail"></div>
           <div class="profile-meta">
             <span style="display:flex; align-items:center; gap:4px; font-size:0.75rem; color:var(--text-muted)">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></rect></svg>
               Role:
             </span>
-            <span class="badge badge-primary" id="profileRoleBadge">Lecturer</span>
+            <span class="badge badge-primary" id="profileRoleBadge" style="visibility:hidden"></span>
           </div>
           <div style="font-size:0.75rem; color:var(--text-muted); display:flex; flex-direction:column; gap:2px; margin-top:4px">
-            <span id="profileUniversity">State University</span>
-            <span id="profileFaculty">Faculty</span>
-            <span id="profileDepartment">Department</span>
+            <span id="profileUniversity"></span>
+            <span id="profileFaculty"></span>
+            <span id="profileDepartment"></span>
           </div>
         </div>
       </div>
@@ -200,48 +184,11 @@
         </svg>
       </div>
 
-      <div class="settings-row">
-        <div class="settings-row-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-          </svg>
-        </div>
-        <span class="settings-row-label">Two-Factor Authentication</span>
-        <label class="toggle">
-          <input type="checkbox" id="toggle2FA" checked>
-          <span class="toggle-slider"></span>
-        </label>
-      </div>
 
-      <div class="settings-row" style="cursor:pointer">
-        <div class="settings-row-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-          </svg>
-        </div>
-        <span class="settings-row-label">Privacy Policy</span>
-        <svg class="settings-row-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-          <polyline points="15 3 21 3 21 9"/>
-          <line x1="10" y1="14" x2="21" y2="3"/>
-        </svg>
-      </div>
 
-      <div class="settings-row" style="cursor:pointer">
-        <div class="settings-row-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-          </svg>
-        </div>
-        <span class="settings-row-label">Terms of Service</span>
-        <svg class="settings-row-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-          <polyline points="15 3 21 3 21 9"/>
-          <line x1="10" y1="14" x2="21" y2="3"/>
-        </svg>
-      </div>
+
+
+
     </div>
 
     <!-- ── About ───────────────────────────────────────────── -->
@@ -257,32 +204,12 @@
           </svg>
         </div>
         <span class="settings-row-label">App Version</span>
-        <span class="settings-row-value">1.2.3</span>
+        <span class="settings-row-value">1.0.0</span>
       </div>
 
-      <div class="settings-row" style="cursor:pointer" id="rateAppRow">
-        <div class="settings-row-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
-          </svg>
-        </div>
-        <span class="settings-row-label">Rate App</span>
-        <svg class="settings-row-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="9 18 15 12 9 6"/>
-        </svg>
-      </div>
 
-      <div class="settings-row" style="cursor:pointer" id="sendFeedbackRow">
-        <div class="settings-row-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-          </svg>
-        </div>
-        <span class="settings-row-label">Send Feedback</span>
-        <svg class="settings-row-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="9 18 15 12 9 6"/>
-        </svg>
-      </div>
+
+
     </div>
 
     <!-- ── Sign Out ────────────────────────────────────────── -->
@@ -325,6 +252,24 @@
       <div class="flex gap-12">
         <button class="btn btn-secondary flex-1" id="cancelPwBtn">Cancel</button>
         <button class="btn btn-primary flex-1" id="savePwBtn">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Edit Profile Modal ───────────────────────────────── -->
+<div class="modal-overlay hidden" id="editProfileModal">
+  <div class="modal-sheet" style="max-height:unset">
+    <div class="modal-handle"></div>
+    <h3 class="modal-title">Edit Profile</h3>
+    <div class="flex flex-col gap-16">
+      <div class="form-group">
+        <label class="form-label" for="editFullName">Full Name</label>
+        <input type="text" id="editFullName" class="form-input" maxlength="60" placeholder="Your full name">
+      </div>
+      <div class="flex gap-12">
+        <button class="btn btn-secondary flex-1" id="cancelEditBtn">Cancel</button>
+        <button class="btn btn-primary flex-1" id="saveEditBtn">Save</button>
       </div>
     </div>
   </div>
