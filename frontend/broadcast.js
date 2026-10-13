@@ -22,6 +22,8 @@ var BroadcastScreen = {
   peakStudents: 0,
   _listeners:   [],
   _lecturerLocation: null,
+  _locationError: '',
+  _uiReady: false,
 
   init: async function() {
     // Get room ID from URL
@@ -30,11 +32,71 @@ var BroadcastScreen = {
     if (!this.roomId) { window.location.href = 'lecturer-dashboard.html'; return; }
 
     await this._loadRoom();
+    await this._goLive();
+  },
+
+  /**
+   * Gate: the class cannot go live until the lecturer's location is captured and saved.
+   * Without it, geofencing (and therefore reliable attendance) would be impossible.
+   */
+  _goLive: async function() {
+    if (typeof Toast.info === 'function') Toast.info('Getting your location...');
+    var ok = await this._captureAndSaveLecturerLocation();
+    if (!ok) {
+      this._showLocationBlocker();
+      return;
+    }
+    this._hideLocationBlocker();
+
     await this._startBroadcast();
-    this._listenStudents();
-    this._listenQuestions();
-    this._bindUI();
-    initTabs('broadcastTabs');
+
+    if (!this._uiReady) {
+      this._uiReady = true;
+      this._listenStudents();
+      this._listenQuestions();
+      this._bindUI();
+      initTabs('broadcastTabs');
+    }
+  },
+
+  _showLocationBlocker: function() {
+    var self = this;
+    var el = document.getElementById('locationBlocker');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'locationBlocker';
+      el.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:20px;';
+      el.innerHTML =
+        '<div style="background:#fff;color:#111;border-radius:16px;padding:24px;max-width:360px;width:100%;text-align:center;">' +
+          '<div style="font-size:40px;">📍</div>' +
+          '<h3 style="margin:8px 0;">Location needed to start class</h3>' +
+          '<p style="font-size:14px;color:#444;margin:0 0 8px;">Students are checked against your location for attendance, so the class can\'t go live without it.</p>' +
+          '<p id="locationBlockerMsg" style="font-size:13px;color:#b00020;margin:0 0 16px;"></p>' +
+          '<p style="font-size:13px;color:#444;margin:0 0 16px;">Turn on your phone\'s location (GPS), allow location for this site, then try again.</p>' +
+          '<button id="locationRetryBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#0f766e;color:#fff;font-size:16px;margin-bottom:8px;">Try again</button>' +
+          '<button id="locationBackBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#e5e7eb;color:#111;font-size:16px;">Back to dashboard</button>' +
+        '</div>';
+      document.body.appendChild(el);
+      document.getElementById('locationBackBtn').onclick = function() {
+        window.location.href = 'lecturer-dashboard.html';
+      };
+      document.getElementById('locationRetryBtn').onclick = function() {
+        var btn = document.getElementById('locationRetryBtn');
+        btn.disabled = true;
+        btn.textContent = 'Getting location...';
+        self._goLive();
+      };
+    }
+    document.getElementById('locationBlockerMsg').textContent = this._locationError || '';
+    var retry = document.getElementById('locationRetryBtn');
+    retry.disabled = false;
+    retry.textContent = 'Try again';
+    el.style.display = 'flex';
+  },
+
+  _hideLocationBlocker: function() {
+    var el = document.getElementById('locationBlocker');
+    if (el) el.style.display = 'none';
   },
 
   _loadRoom: async function() {
@@ -60,11 +122,6 @@ var BroadcastScreen = {
         throw new Error('RoomsModule not loaded. Please refresh the page.');
       }
       await Broadcaster.start(this.roomId);
-
-      // Capture lecturer location BEFORE the room goes live so students never see it without coordinates
-      console.log('[Broadcast] Starting location capture...');
-      await this._captureAndSaveLecturerLocation();
-
       await RoomsModule.startBroadcast(this.roomId);
       this.startTime = Date.now();
       
@@ -88,40 +145,33 @@ var BroadcastScreen = {
    * ✅ NEW: Capture lecturer's location and save to room
    */
   _captureAndSaveLecturerLocation: async function() {
+    this._locationError = '';
+
     if (typeof LocationService === 'undefined') {
-      console.warn('[Location] LocationService not available');
-      Toast.warning('Location services not available. Geofencing disabled.');
-      return;
+      this._locationError = 'Location services are not available on this device.';
+      return false;
     }
 
     var location = null;
 
-    // Always try a FRESH reading first — this is a NEW class, possibly in a
-    // different room than wherever the lecturer was at login, so we never
-    // want to reuse an old cached position as the geofence center.
+    // Always try a FRESH reading first: this is a NEW class, possibly in a
+    // different room than wherever the lecturer was at login.
     try {
       console.log('[Location] Requesting fresh GPS location for this class...');
       location = await LocationService.getCurrentLocation();
-      console.log('[Location] ✅ Got fresh location:', location.lat, location.lng);
+      console.log('[Location] Got fresh location:', location.lat, location.lng);
     } catch (freshErr) {
       console.warn('[Location] Fresh location failed:', freshErr.message);
 
-      // Fallback: use the permission warm-up reading taken at dashboard login,
-      // only so a slow GPS fix or a missed prompt doesn't block the broadcast
-      // from starting. This is a backup, not the preferred source.
-      var cached = LocationService._lastLocation;
-      if (cached && typeof cached.lat === 'number' && typeof cached.lng === 'number') {
-        console.warn('[Location] Falling back to cached warm-up location from login.');
+      // Backup only: a recent reading (under 15 min) from the dashboard warm-up
+      var cached = LocationService.getRecentLocation(15 * 60 * 1000);
+      if (cached) {
+        console.warn('[Location] Falling back to recent saved location.');
         location = cached;
-        Toast.warning('Using your last known location for geofencing — could not get a fresh GPS fix.');
+        Toast.warning('Using your recent location, could not get a fresh GPS fix.');
       } else {
-        console.error('[Location] No fresh or cached location available.');
-        if (freshErr.message.includes('permission')) {
-          Toast.warning('Location permission denied. Geofencing disabled. Students can join without distance check.');
-        } else {
-          Toast.warning('Could not get location. Geofencing disabled.');
-        }
-        return;
+        this._locationError = freshErr.message;
+        return false;
       }
     }
 
@@ -131,22 +181,20 @@ var BroadcastScreen = {
       accuracy: location.accuracy
     };
 
-    console.log('[Location] Accuracy:', location.accuracy, 'meters');
-
     try {
-      // Save to room document
       await db.collection(Collections.ROOMS).doc(this.roomId).update({
         roomLat: location.lat,
         roomLng: location.lng,
         roomLocationCapturedAt: serverTimestamp(),
         roomLocationAccuracy: location.accuracy || 0
       });
-
-      console.log('[Location] ✅ Saved to room. Geofencing active!');
-      Toast.success('Location captured! Geofencing is active.');
+      console.log('[Location] Saved to room. Geofencing active.');
+      Toast.success('Location captured (accuracy about ' + Math.round(location.accuracy || 0) + 'm). Geofencing is active.');
+      return true;
     } catch (saveErr) {
       console.error('[Location] Failed to save location to room:', saveErr.message);
-      Toast.warning('Got your location but could not save it. Geofencing disabled.');
+      this._locationError = 'Got your location but could not save it: ' + saveErr.message;
+      return false;
     }
   },
 
