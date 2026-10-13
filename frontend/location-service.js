@@ -81,35 +81,72 @@ var LocationService = {
   /**
    * Get current location
    */
-  getCurrentLocation: function() {
-    return new Promise(function(resolve, reject) {
-      if (!LocationService._isSupported) {
-        reject(new Error('Geolocation not supported'));
-        return;
-      }
+  /**
+   * Remember the last good position (survives page changes, unlike a JS variable)
+   */
+  _remember: function(loc) {
+    LocationService._lastLocation = loc;
+    try { localStorage.setItem('lc_last_location', JSON.stringify(loc)); } catch (e) {}
+  },
 
-      navigator.geolocation.getCurrentPosition(
-        function(position) {
-          resolve({
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-            accuracy: position.coords.accuracy
-          });
-        },
-        function(error) {
-          var reason = error.code === 1 ? 'Location permission denied'
+  /**
+   * Last known position, only if it is recent enough (default 15 min)
+   */
+  getRecentLocation: function(maxAgeMs) {
+    var loc = LocationService._lastLocation;
+    if (!loc) {
+      try { loc = JSON.parse(localStorage.getItem('lc_last_location') || 'null'); } catch (e) { loc = null; }
+    }
+    if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return null;
+    if (Date.now() - (loc.timestamp || 0) > (maxAgeMs || 15 * 60 * 1000)) return null;
+    return loc;
+  },
+
+  /**
+   * Get current location.
+   * 1) High accuracy (GPS), 20s. 2) If that times out / is unavailable, retry with
+   * network location, 15s. Permission denial fails immediately.
+   */
+  getCurrentLocation: function() {
+    if (!LocationService._isSupported) {
+      return Promise.reject(new Error('Geolocation not supported'));
+    }
+
+    function attempt(opts) {
+      return new Promise(function(resolve, reject) {
+        navigator.geolocation.getCurrentPosition(
+          function(position) {
+            resolve({
+              lat: position.coords.latitude,
+              lng: position.coords.longitude,
+              accuracy: position.coords.accuracy,
+              timestamp: Date.now()
+            });
+          },
+          function(error) {
+            var reason = error.code === 1 ? 'Location permission denied'
                        : error.code === 2 ? 'Location unavailable (turn on GPS)'
                        : error.code === 3 ? 'Location timed out'
                        : 'Location error';
-          reject(new Error(reason + ': ' + error.message));
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 0
-        }
-      );
-    });
+            var e = new Error(reason + ': ' + error.message);
+            e.code = error.code;
+            reject(e);
+          },
+          opts
+        );
+      });
+    }
+
+    return attempt({ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 })
+      .catch(function(err) {
+        if (err.code === 1) throw err;
+        console.warn('[Location] High-accuracy failed, trying network location:', err.message);
+        return attempt({ enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
+      })
+      .then(function(loc) {
+        LocationService._remember(loc);
+        return loc;
+      });
   },
 
   /**
