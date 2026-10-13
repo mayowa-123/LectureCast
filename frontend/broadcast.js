@@ -49,6 +49,7 @@ var BroadcastScreen = {
     this._hideLocationBlocker();
 
     await this._startBroadcast();
+    if (window.ScreenAwake) ScreenAwake.enableIfPreferred();
 
     if (!this._uiReady) {
       this._uiReady = true;
