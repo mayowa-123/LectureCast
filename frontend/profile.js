@@ -49,6 +49,7 @@ var ProfileScreen = {
     if (badge) {
       badge.textContent = p.role === 'lecturer' ? 'Lecturer' : 'Student';
       badge.className   = 'badge ' + (p.role === 'lecturer' ? 'badge-primary' : 'badge-success');
+      badge.style.visibility = 'visible';
     }
 
     var initials = document.getElementById('profileAvatarInitials');
@@ -66,7 +67,6 @@ var ProfileScreen = {
     setCheck('toggleScreenAwake',   prefs.screenAwake   !== false);
     setCheck('toggleNotifications', prefs.notifications !== false);
     setCheck('toggleDarkMode',      prefs.darkMode      || Theme.isDark());
-    setCheck('toggle2FA',           prefs.twoFactorAuth !== false);
 
     // Sliders
     this._setSlider('micVolSlider', prefs.micVolume    || 70);
@@ -112,7 +112,7 @@ var ProfileScreen = {
     });
 
     // Other toggles
-    var toggleMap = { toggleScreenAwake:'screenAwake', toggleNotifications:'notifications', toggle2FA:'twoFactorAuth' };
+    var toggleMap = { toggleScreenAwake:'screenAwake', toggleNotifications:'notifications' };
     Object.keys(toggleMap).forEach(function(elId) {
       var el = document.getElementById(elId);
       if (el) el.addEventListener('change', function(e) {
@@ -142,6 +142,19 @@ var ProfileScreen = {
     var savePw = document.getElementById('savePwBtn');
     if (savePw) savePw.addEventListener('click', function() { self._changePassword(); });
     Modal.closeOnOverlay('changePwModal');
+
+    // Edit profile (name)
+    var editFull = document.getElementById('editProfileFullBtn');
+    if (editFull) editFull.addEventListener('click', function() {
+      var input = document.getElementById('editFullName');
+      if (input) input.value = (self.profile && self.profile.fullName) || '';
+      Modal.open('editProfileModal');
+    });
+    var cancelEdit = document.getElementById('cancelEditBtn');
+    if (cancelEdit) cancelEdit.addEventListener('click', function() { Modal.close('editProfileModal'); });
+    var saveEdit = document.getElementById('saveEditBtn');
+    if (saveEdit) saveEdit.addEventListener('click', function() { self._saveProfileEdit(); });
+    Modal.closeOnOverlay('editProfileModal');
 
     // Sign out
     var signOutBtn = document.getElementById('signOutBtn');
@@ -214,6 +227,30 @@ var ProfileScreen = {
       Toast.success('Password updated!');
     } catch(e) {
       Toast.error(e.code === 'auth/wrong-password' ? 'Current password is incorrect.' : 'Could not update password.');
+    } finally {
+      setLoading(btn, false);
+    }
+  },
+
+  _saveProfileEdit: async function() {
+    var name = ((document.getElementById('editFullName') || {}).value || '').trim();
+    if (name.length < 2) { Toast.error('Please enter your full name.'); return; }
+
+    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    if (!uid) { Toast.error('Please sign in again.'); return; }
+
+    var btn = document.getElementById('saveEditBtn');
+    setLoading(btn, true);
+    try {
+      await db.collection(Collections.USERS).doc(uid).update({ fullName: name, updatedAt: Date.now() });
+      this.profile = Object.assign({}, this.profile || {}, { fullName: name });
+      try { sessionStorage.setItem('lc_demo_user', JSON.stringify(this.profile)); } catch(e) {}
+      this._renderProfile();
+      Modal.close('editProfileModal');
+      Toast.success('Profile updated!');
+    } catch(e) {
+      console.error('Profile update failed:', e);
+      Toast.error('Could not update profile.');
     } finally {
       setLoading(btn, false);
     }
