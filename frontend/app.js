@@ -317,3 +317,36 @@ window.setActiveNav= setActiveNav;
 window.getGreeting = getGreeting;
 window.initTabs    = initTabs;
 window.signOut     = signOut;
+
+
+/* ── Keep screen awake during lectures (respects the Profile toggle) ── */
+var ScreenAwake = {
+  _lock: null,
+  _bound: false,
+
+  enableIfPreferred: function() {
+    var prefs = {};
+    try {
+      var u = JSON.parse(sessionStorage.getItem('lc_demo_user') || 'null');
+      prefs = (u && u.preferences) || {};
+    } catch(e) {}
+    if (prefs.screenAwake === false) return;
+
+    this._request();
+    if (!this._bound) {
+      this._bound = true;
+      document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible' && !ScreenAwake._lock) ScreenAwake._request();
+      });
+    }
+  },
+
+  _request: function() {
+    if (!('wakeLock' in navigator)) return;
+    navigator.wakeLock.request('screen').then(function(lock) {
+      ScreenAwake._lock = lock;
+      lock.addEventListener('release', function() { ScreenAwake._lock = null; });
+    }).catch(function(e) { console.warn('[ScreenAwake]', e.message); });
+  }
+};
+window.ScreenAwake = ScreenAwake;
