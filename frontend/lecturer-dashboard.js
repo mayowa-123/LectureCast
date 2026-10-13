@@ -32,6 +32,27 @@ var LecturerDashboard = {
     this._bindCreateRoom();
     this._bindFilterDropdowns();
     this._setupUniversityDropdowns();
+    this._warmUpLocationPermission();
+  },
+
+  /**
+   * Ask for location permission as soon as the lecturer opens the dashboard,
+   * not only when they hit "start broadcast". This just primes the browser
+   * permission prompt early; it is NOT used as the room's geofence location —
+   * a fresh reading is always taken when a broadcast actually starts, in case
+   * the lecturer has moved to a different room since logging in.
+   */
+  _warmUpLocationPermission: function() {
+    if (typeof LocationService === 'undefined' || !LocationService.isSupported()) {
+      console.warn('[Location] LocationService not available for warm-up');
+      return;
+    }
+    LocationService.getCurrentLocation().then(function(loc) {
+      console.log('[Location] Warm-up permission granted:', loc.lat, loc.lng);
+    }).catch(function(err) {
+      console.warn('[Location] Warm-up permission not granted yet:', err.message);
+      // Not fatal — we'll ask again when they actually start a broadcast.
+    });
   },
 
   _updateHero: function() {
