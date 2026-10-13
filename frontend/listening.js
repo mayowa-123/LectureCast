@@ -24,6 +24,7 @@ var ListeningScreen = {
   _isListening: false,
 
   init: async function() {
+    if (window.ScreenAwake) ScreenAwake.enableIfPreferred();
     var params = new URLSearchParams(window.location.search);
     this.roomId = params.get('roomId') || params.get('id') || params.get('code');
     if (!this.roomId) { window.location.href = 'student-dashboard.html'; return; }
