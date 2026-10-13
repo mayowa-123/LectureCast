@@ -88,26 +88,52 @@ var BroadcastScreen = {
    * ✅ NEW: Capture lecturer's location and save to room
    */
   _captureAndSaveLecturerLocation: async function() {
-    if (!LocationService) {
+    if (typeof LocationService === 'undefined') {
       console.warn('[Location] LocationService not available');
       Toast.warning('Location services not available. Geofencing disabled.');
       return;
     }
 
+    var location = null;
+
+    // Always try a FRESH reading first — this is a NEW class, possibly in a
+    // different room than wherever the lecturer was at login, so we never
+    // want to reuse an old cached position as the geofence center.
     try {
-      console.log('[Location] Requesting lecturer GPS location...');
-      
-      var location = await LocationService.getCurrentLocation();
-      
-      this._lecturerLocation = {
-        lat: location.lat,
-        lng: location.lng,
-        accuracy: location.accuracy
-      };
+      console.log('[Location] Requesting fresh GPS location for this class...');
+      location = await LocationService.getCurrentLocation();
+      console.log('[Location] ✅ Got fresh location:', location.lat, location.lng);
+    } catch (freshErr) {
+      console.warn('[Location] Fresh location failed:', freshErr.message);
 
-      console.log('[Location] ✅ Got location:', location.lat, location.lng);
-      console.log('[Location] Accuracy:', location.accuracy, 'meters');
+      // Fallback: use the permission warm-up reading taken at dashboard login,
+      // only so a slow GPS fix or a missed prompt doesn't block the broadcast
+      // from starting. This is a backup, not the preferred source.
+      var cached = LocationService._lastLocation;
+      if (cached && typeof cached.lat === 'number' && typeof cached.lng === 'number') {
+        console.warn('[Location] Falling back to cached warm-up location from login.');
+        location = cached;
+        Toast.warning('Using your last known location for geofencing — could not get a fresh GPS fix.');
+      } else {
+        console.error('[Location] No fresh or cached location available.');
+        if (freshErr.message.includes('permission')) {
+          Toast.warning('Location permission denied. Geofencing disabled. Students can join without distance check.');
+        } else {
+          Toast.warning('Could not get location. Geofencing disabled.');
+        }
+        return;
+      }
+    }
 
+    this._lecturerLocation = {
+      lat: location.lat,
+      lng: location.lng,
+      accuracy: location.accuracy
+    };
+
+    console.log('[Location] Accuracy:', location.accuracy, 'meters');
+
+    try {
       // Save to room document
       await db.collection(Collections.ROOMS).doc(this.roomId).update({
         roomLat: location.lat,
@@ -118,15 +144,9 @@ var BroadcastScreen = {
 
       console.log('[Location] ✅ Saved to room. Geofencing active!');
       Toast.success('Location captured! Geofencing is active.');
-
-    } catch(err) {
-      console.error('[Location] Error:', err.message);
-      
-      if (err.message.includes('permission denied')) {
-        Toast.warning('Location permission denied. Geofencing disabled. Students can join without distance check.');
-      } else {
-        Toast.warning('Could not get location. Geofencing disabled.');
-      }
+    } catch (saveErr) {
+      console.error('[Location] Failed to save location to room:', saveErr.message);
+      Toast.warning('Got your location but could not save it. Geofencing disabled.');
     }
   },
 
