@@ -285,7 +285,11 @@ document.addEventListener('DOMContentLoaded', function() {
   // Keep Firebase auth in sync with sessionStorage
   if (window._lcFirebaseConfigured && window.LectureCastFirebase) {
     window.LectureCastFirebase.auth.onAuthStateChanged(async function(user) {
-      if (user && !sessionStorage.getItem('lc_demo_user')) {
+      var _cachedRaw = sessionStorage.getItem('lc_demo_user');
+      var _cachedUid = null;
+      try { _cachedUid = _cachedRaw ? JSON.parse(_cachedRaw).uid : null; } catch(e) {}
+      // Reload the profile if nothing is cached OR the cache belongs to a different account
+      if (user && (!_cachedRaw || (_cachedUid && _cachedUid !== user.uid))) {
         try {
           var snap = await window.LectureCastFirebase.db
             .collection(window.LectureCastFirebase.Collections.USERS)
@@ -293,6 +297,7 @@ document.addEventListener('DOMContentLoaded', function() {
           if (snap.exists) {
             sessionStorage.setItem('lc_demo_user', JSON.stringify(snap.data()));
             AuthState.userProfile = snap.data();
+            AppShell.apply();
           }
         } catch(e) {}
       }
@@ -350,3 +355,74 @@ var ScreenAwake = {
   }
 };
 window.ScreenAwake = ScreenAwake;
+
+
+/* ── AppShell: role-aware bottom tabs + role guard for every page ──
+   Pages declare their audience with <body data-role="student"> or "lecturer".
+   Shared pages (profile, schedule, ...) have no data-role and work for both. */
+var AppShell = {
+  _icons: {
+    home:      '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+    classes:   '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+    live:      '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 7.76a6 6 0 0 0 0 8.49"/>',
+    history:   '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    rooms:     '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+    schedule:  '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    analytics: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+    profile:   '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'
+  },
+
+  _tabs: {
+    student: [
+      ['student-dashboard.html',   'home',    'Home'],
+      ['student-classes.html',     'classes', 'Classes'],
+      ['live-now.html',            'live',    'Live'],
+      ['attendance-history.html',  'history', 'History'],
+      ['profile.html',             'profile', 'Profile']
+    ],
+    lecturer: [
+      ['lecturer-dashboard.html',  'home',      'Home'],
+      ['lecturer-rooms.html',      'rooms',     'Rooms'],
+      ['schedule.html',            'schedule',  'Schedule'],
+      ['analytics.html',           'analytics', 'Analytics'],
+      ['profile.html',             'profile',   'Profile']
+    ]
+  },
+
+  role: function() {
+    var r = null;
+    try {
+      var u = JSON.parse(sessionStorage.getItem('lc_demo_user') || 'null');
+      r = u && u.role;
+    } catch(e) {}
+    return r || (window.AuthState && AuthState.getRole && AuthState.getRole()) || null;
+  },
+
+  buildNav: function(role) {
+    role = role || this.role();
+    var tabs = this._tabs[role];
+    var nav = document.querySelector('nav.bottom-nav');
+    if (!tabs || !nav) return;
+    var page = (window.location.pathname.split('/').pop() || 'index.html');
+    var self = this;
+    nav.innerHTML = tabs.map(function(t) {
+      return '<a href="' + t[0] + '" class="nav-item' + (t[0] === page ? ' active' : '') + '">' +
+        '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        self._icons[t[1]] + '</svg>' + t[2] + '</a>';
+    }).join('');
+  },
+
+  /** Returns false if the user was redirected to their own dashboard. */
+  apply: function() {
+    var role = this.role();
+    var pageRole = document.body && document.body.getAttribute('data-role');
+    if (role && pageRole && role !== pageRole) {
+      window.location.replace(role === 'lecturer' ? 'lecturer-dashboard.html' : 'student-dashboard.html');
+      return false;
+    }
+    if (role) this.buildNav(role);
+    return true;
+  }
+};
+window.AppShell = AppShell;
+document.addEventListener('DOMContentLoaded', function() { AppShell.apply(); });
