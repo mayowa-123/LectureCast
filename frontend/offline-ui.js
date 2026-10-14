@@ -37,6 +37,7 @@
     status.online = navigator.onLine !== false;
     bar.className = 'lc-offline-bar ' + (status.online ? (status.syncing ? 'lc-syncing' : '') : 'lc-is-offline');
     bar.hidden = status.online && !status.syncing && !status.pending;
+    bar.style.display = bar.hidden ? 'none' : '';
     if (!status.online) label.textContent = status.pending ? 'Offline · ' + status.pending + ' pending' : 'Offline · saved on this device';
     else if (status.syncing) label.textContent = 'Syncing…';
     else if (status.pending) label.textContent = status.pending + ' pending · saved locally';
