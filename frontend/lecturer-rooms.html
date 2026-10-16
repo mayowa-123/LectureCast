@@ -23,225 +23,81 @@
   <!-- ── App Bar ──────────────────────────────────────────── -->
   <header class="app-bar">
     <h1 class="app-bar-title">My Rooms</h1>
-    <div class="app-bar-actions">
-      <button class="app-bar-btn" id="filterBtn" aria-label="Filter">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
-        </svg>
-      </button>
-    </div>
+    <a href="schedule.html" class="app-bar-btn" aria-label="Schedule">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+      </svg>
+    </a>
   </header>
 
   <!-- ── Page Content ─────────────────────────────────────── -->
   <main class="page-content">
 
+    <!-- Filter chips -->
+    <div id="roomFilters" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px">
+      <button class="btn btn-sm btn-primary"   data-filter="all">All</button>
+      <button class="btn btn-sm btn-secondary" data-filter="live">Live</button>
+      <button class="btn btn-sm btn-secondary" data-filter="idle">Not started</button>
+      <button class="btn btn-sm btn-secondary" data-filter="ended">Ended</button>
+    </div>
+
     <div id="roomsContainer" class="flex flex-col gap-16">
-      <!-- ── Room Card: Active ────────────────────────────── -->
-      <div class="room-list-card" data-room-id="room1">
-        <div class="room-list-header">
-          <div>
-            <div class="room-list-title">CS101</div>
-            <div class="room-list-subtitle">Introduction to Computer Science</div>
-            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px">
-              Tech University · Faculty of Engineering · Department of Computer Science
-            </div>
-          </div>
-          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px">
-            <span class="room-code">ABC123</span>
-            <span class="badge badge-success">Active</span>
-          </div>
-        </div>
-        <div style="display:flex; gap:16px; font-size:0.8125rem; color:var(--text-muted)">
-          <span style="display:flex; align-items:center; gap:4px">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-              <circle cx="9" cy="7" r="4"/>
-              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-            </svg>
-            42 Students
-          </span>
-          <span style="display:flex; align-items:center; gap:4px">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-              <line x1="16" y1="2" x2="16" y2="6"/>
-              <line x1="8" y1="2" x2="8" y2="6"/>
-              <line x1="3" y1="10" x2="21" y2="10"/>
-            </svg>
-            May 24, 2025
-          </span>
-        </div>
-        <div class="room-list-actions">
-          <button class="btn btn-primary flex-1" onclick="window.location.href='broadcaster.html?room=room1'">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="5 3 19 12 5 21 5 3"/>
-            </svg>
-            Start Room
-          </button>
-          <button class="btn btn-secondary" onclick="RoomsModule.editRoom('room1')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-            </svg>
-            Edit
-          </button>
-          <button class="btn btn-outline-danger" onclick="RoomsModule.deleteRoom('room1')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="3 6 5 6 21 6"/>
-              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
-              <path d="M10 11v6M14 11v6"/>
-              <path d="M9 6V4h6v2"/>
-            </svg>
-            Delete
-          </button>
-        </div>
-      </div>
-
-      <!-- ── Room Card: Idle ──────────────────────────────── -->
-      <div class="room-list-card" data-room-id="room2">
-        <div class="room-list-header">
-          <div>
-            <div class="room-list-title">MATH201</div>
-            <div class="room-list-subtitle">Discrete Mathematics</div>
-            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px">
-              Tech University · Faculty of Engineering · Department of Mathematics
-            </div>
-          </div>
-          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px">
-            <span class="room-code">DEF456</span>
-            <span class="badge badge-warning">Idle</span>
-          </div>
-        </div>
-        <div style="display:flex; gap:16px; font-size:0.8125rem; color:var(--text-muted)">
-          <span style="display:flex; align-items:center; gap:4px">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-              <circle cx="9" cy="7" r="4"/>
-            </svg>
-            18 Students
-          </span>
-          <span style="display:flex; align-items:center; gap:4px">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-              <line x1="16" y1="2" x2="16" y2="6"/>
-              <line x1="8" y1="2" x2="8" y2="6"/>
-              <line x1="3" y1="10" x2="21" y2="10"/>
-            </svg>
-            May 20, 2025
-          </span>
-        </div>
-        <div class="room-list-actions">
-          <button class="btn btn-primary flex-1" onclick="window.location.href='broadcaster.html?room=room2'">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="5 3 19 12 5 21 5 3"/>
-            </svg>
-            Start Room
-          </button>
-          <button class="btn btn-secondary" onclick="RoomsModule.editRoom('room2')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-            </svg>
-            Edit
-          </button>
-          <button class="btn btn-outline-danger" onclick="RoomsModule.deleteRoom('room2')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="3 6 5 6 21 6"/>
-              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
-              <path d="M10 11v6M14 11v6"/>
-              <path d="M9 6V4h6v2"/>
-            </svg>
-            Delete
-          </button>
-        </div>
-      </div>
-
-      <!-- ── Room Card: Ended ─────────────────────────────── -->
-      <div class="room-list-card" data-room-id="room3">
-        <div class="room-list-header">
-          <div>
-            <div class="room-list-title">SE303</div>
-            <div class="room-list-subtitle">Software Engineering</div>
-            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px">
-              Tech University · Faculty of Engineering · Department of Software Engineering
-            </div>
-          </div>
-          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px">
-            <span class="room-code">GHI789</span>
-            <span class="badge badge-muted">Ended</span>
-          </div>
-        </div>
-        <div style="display:flex; gap:16px; font-size:0.8125rem; color:var(--text-muted)">
-          <span style="display:flex; align-items:center; gap:4px">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-              <circle cx="9" cy="7" r="4"/>
-            </svg>
-            36 Students
-          </span>
-          <span style="display:flex; align-items:center; gap:4px">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-              <line x1="16" y1="2" x2="16" y2="6"/>
-              <line x1="8" y1="2" x2="8" y2="6"/>
-              <line x1="3" y1="10" x2="21" y2="10"/>
-            </svg>
-            May 15, 2025
-          </span>
-        </div>
-        <div class="room-list-actions">
-          <button class="btn btn-secondary flex-1" onclick="RoomsModule.viewSummary('room3')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="1 4 1 10 7 10"/>
-              <path d="M3.51 15a9 9 0 1 0 .49-3.51"/>
-            </svg>
-            View Summary
-          </button>
-          <button class="btn btn-secondary" onclick="RoomsModule.editRoom('room3')">Edit</button>
-          <button class="btn btn-outline-danger" onclick="RoomsModule.deleteRoom('room3')">Delete</button>
-        </div>
-      </div>
+      <div class="empty-state"><p>Loading...</p></div>
     </div>
 
   </main>
 
-  <!-- ── Bottom Nav ────────────────────────────────────────── -->
-  <nav class="bottom-nav" role="navigation">
-    <a href="lecturer-dashboard.html" class="nav-item" data-page="dashboard">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
-        <rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
-      </svg>
-      Dashboard
-    </a>
-    <a href="lecturer-rooms.html" class="nav-item active" data-page="rooms">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
-      </svg>
-      Rooms
-    </a>
-    <a href="schedule.html" class="nav-item" data-page="schedule">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-        <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-      </svg>
-      Schedule
-    </a>
-    <a href="analytics.html" class="nav-item" data-page="analytics">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
-      </svg>
-      Analytics
-    </a>
-  </nav>
+  <!-- ── Bottom Nav (built by app.js from the user's role) ── -->
+  <nav class="bottom-nav"></nav>
 
+</div>
+
+<!-- ── Edit Room Modal ──────────────────────────────────── -->
+<div class="modal-overlay hidden" id="editRoomModal">
+  <div class="modal-sheet" style="max-height:90vh; overflow-y:auto">
+    <div class="modal-handle"></div>
+    <h3 class="modal-title">Edit Room</h3>
+    <div class="flex flex-col gap-16">
+      <div class="form-group">
+        <label class="form-label" for="editCourseCode">Course Code</label>
+        <input type="text" id="editCourseCode" class="form-input" maxlength="12" autocapitalize="characters">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="editCourseTitle">Course Title</label>
+        <input type="text" id="editCourseTitle" class="form-input" maxlength="80">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Weekly class days</label>
+        <div id="schedDays" style="display:flex; gap:6px; flex-wrap:wrap"></div>
+      </div>
+      <div class="flex gap-12">
+        <div class="form-group flex-1">
+          <label class="form-label" for="schedStart">Starts</label>
+          <input type="time" id="schedStart" class="form-input">
+        </div>
+        <div class="form-group flex-1">
+          <label class="form-label" for="schedEnd">Ends</label>
+          <input type="time" id="schedEnd" class="form-input">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="schedVenue">Venue (optional)</label>
+        <input type="text" id="schedVenue" class="form-input" maxlength="40" placeholder="e.g. LT-101">
+      </div>
+      <div class="flex gap-12">
+        <button class="btn btn-secondary flex-1" id="cancelEditRoomBtn">Cancel</button>
+        <button class="btn btn-primary flex-1" id="saveEditRoomBtn">Save</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div id="toast-container"></div>
 <script src="universities.js"></script>
-  <script src="firebase-config.js"></script>
+<script src="firebase-config.js"></script>
 <script src="app.js"></script>
 <script src="rooms.js"></script>
+<script src="lecturer-rooms.js"></script>
 
   <script src="offline-store.js"></script>
   <script src="offline-ui.js"></script>
