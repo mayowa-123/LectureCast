@@ -1,183 +1,175 @@
 /* ============================================================
    LectureCast — live-now.js
-   Real-time live rooms from Firestore
+   Live classes happening right now, from Firestore.
+   Joining goes through the dashboard's verified flow
+   (room code + location check + enrollment).
    ============================================================ */
 
-var auth = window.LectureCastFirebase.auth;
-var db   = window.LectureCastFirebase.db;
+var auth        = window.LectureCastFirebase.auth;
+var db          = window.LectureCastFirebase.db;
+var rtdb        = window.LectureCastFirebase.rtdb;
 var Collections = window.LectureCastFirebase.Collections;
+var RTPaths     = window.LectureCastFirebase.RTPaths;
+
+function lnEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
 
 var LiveNow = {
-  _unsubRooms: null,
+  rooms: [],
+  filter: 'all',
+  me: {},
+  _unsub: null,
+  _countRefs: [],
 
   init: function() {
-    console.log('[LiveNow] Initializing...');
-    this._loadLiveRooms();
+    try { this.me = JSON.parse(sessionStorage.getItem('lc_demo_user') || 'null') || {}; } catch(e) { this.me = {}; }
+
+    // Start with the student's own university if we know it
+    this.filter = this.me.university ? 'university' : 'all';
+    this._syncChips();
+    this._bindUI();
+    this._listen();
   },
 
-  /**
-   * Load all LIVE rooms from Firestore
-   */
-  _loadLiveRooms: function() {
+  /* ---------- data ---------- */
+
+  _listen: function() {
     var self = this;
-    if (this._unsubRooms) this._unsubRooms();
+    var container = document.getElementById('liveRoomsContainer');
 
-    console.log('[LiveNow] Loading live rooms...');
-
-    this._unsubRooms = db.collection(Collections.ROOMS)
-      .where('status', '==', 'live')
+    // One equality filter, so no Firestore index is needed. Sorting is done here.
+    this._unsub = db.collection(Collections.ROOMS).where('status', '==', 'live')
       .onSnapshot(function(snap) {
-        // Sort manually by startedAt desc (to avoid index requirement for multiple fields)
-        var rooms = snap.docs.map(function(doc) {
-          var data = doc.data();
-          data.id = doc.id;
-          return data;
-        }).sort(function(a, b) {
-          var tA = (a.startedAt && a.startedAt.toMillis) ? a.startedAt.toMillis() : 0;
-          var tB = (b.startedAt && b.startedAt.toMillis) ? b.startedAt.toMillis() : 0;
-          return tB - tA;
-        });
-
-        console.log('[LiveNow] Found', rooms.length, 'live rooms');
-        self._renderRooms(rooms);
-        self._renderTrending(rooms.slice(0, 2)); // Top 2 for trending
+        self.rooms = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); })
+          .sort(function(a, b) {
+            var tA = (a.startedAt && a.startedAt.toMillis) ? a.startedAt.toMillis() : 0;
+            var tB = (b.startedAt && b.startedAt.toMillis) ? b.startedAt.toMillis() : 0;
+            return tB - tA;
+          });
+        self._render();
       }, function(err) {
-        console.warn('[LiveNow] Error loading rooms:', err);
-        Toast.error('Could not load live classes');
+        console.error('[LiveNow] load failed:', err);
+        container.innerHTML = '<div class="empty-state"><p>Could not load live classes. Check your connection and try again.</p></div>';
       });
   },
 
-  /**
-   * Render live rooms
-   */
-  _renderRooms: function(rooms) {
+  _matchesFilter: function(r) {
+    var me = this.me;
+    if (this.filter === 'university') return !!me.university && r.university === me.university;
+    if (this.filter === 'department') return !!me.university && r.university === me.university && !!me.department && r.department === me.department;
+    return true;
+  },
+
+  /* ---------- rendering ---------- */
+
+  _detachCounts: function() {
+    this._countRefs.forEach(function(r) { try { r.off('value'); } catch(e) {} });
+    this._countRefs = [];
+  },
+
+  _render: function() {
+    var self = this;
     var container = document.getElementById('liveRoomsContainer');
     if (!container) return;
+    this._detachCounts();
 
-    if (!rooms.length) {
-      container.innerHTML = `
-        <div class="card" style="display:flex; align-items:center; gap:12px; padding:16px">
-          <div style="width:40px; height:40px; border-radius:var(--radius); background:var(--primary-light); display:flex; align-items:center; justify-content:center; flex-shrink:0">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-              <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-            </svg>
-          </div>
-          <div style="flex:1">
-            <div style="font-size:0.875rem; font-weight:600; margin-bottom:2px">No active lectures right now</div>
-            <div style="font-size:0.8125rem; color:var(--text-muted)">There are no live lectures at the moment. Check your schedule to see upcoming classes.</div>
-          </div>
-          <button class="btn btn-outline btn-sm" onclick="window.location.href='schedule.html'">View Schedule</button>
-        </div>
-      `;
+    var shown = this.rooms.filter(function(r) { return self._matchesFilter(r); });
+
+    if (!shown.length) {
+      var msg = {
+        department: 'No live classes in your department right now.',
+        university: 'No live classes at your university right now.',
+        all:        'No live classes right now.'
+      }[this.filter];
+      container.innerHTML = '<div class="empty-state"><p>' + msg + '</p>' +
+        (this.filter !== 'all' && this.rooms.length
+          ? '<p class="text-muted" style="font-size:0.8125rem">' + this.rooms.length + ' live elsewhere. Try "All universities".</p>'
+          : '') + '</div>';
       return;
     }
 
-    container.innerHTML = rooms.map(function(r) {
-      var startTime = r.startedAt && r.startedAt.toDate 
-        ? r.startedAt.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'})
-        : 'Now';
-      
-      return `
-        <div class="available-room-card">
-          <div style="width:44px; height:44px; border-radius:var(--radius); background:var(--surface); display:flex; align-items:center; justify-content:center; flex-shrink:0">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/>
-              <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/>
-              <line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/>
-            </svg>
-          </div>
-          <div class="available-room-info">
-            <div class="available-room-code-title">${r.courseCode || 'Course'}</div>
-            <div class="available-room-name">${r.courseTitle || 'Untitled'}</div>
-            <div class="available-room-meta">${r.lecturerName || 'Lecturer'}</div>
-            <div class="available-room-meta">${[r.university, r.faculty, r.department].filter(Boolean).join(' · ')}</div>
-            <div style="display:flex; align-items:center; gap:6px; margin-top:4px; font-size:0.75rem; color:var(--text-muted)">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
-              </svg>
-              ${r.studentCount || 0} students
-            </div>
-          </div>
-          <div class="available-room-actions">
-            <div style="display:flex; align-items:center; gap:4px; margin-bottom:4px">
-              <span class="dot dot-live dot-success"></span>
-              <span style="font-size:0.75rem; font-weight:700; color:var(--error)">LIVE</span>
-            </div>
-            <span class="room-code">${r.code || ''}</span>
-            <button class="btn btn-primary btn-sm w-full" onclick="LiveNow.joinRoom('${r.id}', '${r.courseCode}', '${r.code}')">Join Now</button>
-          </div>
-        </div>
-      `;
+    container.innerHTML = shown.map(function(r) {
+      var id = lnEsc(r.id);
+      var meta = [r.university, r.faculty, r.department].filter(Boolean).map(lnEsc).join(' · ');
+      var needsLocation = typeof r.roomLat === 'number' && typeof r.roomLng === 'number';
+      var started = (r.startedAt && r.startedAt.toDate)
+        ? r.startedAt.toDate().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+        : '';
+
+      return '<div class="available-room-card">' +
+        '<div class="available-room-info">' +
+          '<div class="available-room-code-title">' + lnEsc(r.courseCode || '') + '</div>' +
+          '<div class="available-room-name">' + lnEsc(r.courseTitle || '') + '</div>' +
+          (r.lecturerName ? '<div class="available-room-meta">' + lnEsc(r.lecturerName) + '</div>' : '') +
+          (meta ? '<div class="available-room-meta">' + meta + '</div>' : '') +
+          '<div style="display:flex; align-items:center; gap:6px; margin-top:4px; font-size:0.75rem; color:var(--text-muted)">' +
+            '<strong data-count-for="' + id + '">0</strong> in class' + (started ? ' · started ' + lnEsc(started) : '') +
+          '</div>' +
+          (needsLocation ? '<div style="margin-top:4px; font-size:0.75rem; color:var(--text-muted)">📍 You must be at the class to join</div>' : '') +
+        '</div>' +
+        '<div class="available-room-actions">' +
+          '<div style="display:flex; align-items:center; gap:4px; margin-bottom:4px">' +
+            '<span class="dot dot-live dot-success"></span>' +
+            '<span style="font-size:0.75rem; font-weight:700; color:var(--error)">LIVE</span>' +
+          '</div>' +
+          '<span class="room-code">' + lnEsc(r.code || '') + '</span>' +
+          '<button class="btn btn-primary btn-sm w-full" data-action="join" data-id="' + id + '">Join Now</button>' +
+        '</div>' +
+      '</div>';
     }).join('');
+
+    // Real-time student counts (the stored count can be out of date)
+    shown.forEach(function(r) {
+      var ref = rtdb.ref(RTPaths.roomStudents(r.id));
+      ref.on('value', function(snap) {
+        var el = container.querySelector('[data-count-for="' + r.id + '"]');
+        if (el) el.textContent = snap.numChildren ? snap.numChildren() : 0;
+      });
+      self._countRefs.push(ref);
+    });
   },
 
-  /**
-   * Render trending rooms (most popular)
-   */
-  _renderTrending: function(rooms) {
-    var container = document.querySelector('[id*="trending"]') || null;
-    if (!container) return;
-
-    var trendingDiv = document.querySelector('div[style*="overflow-x:auto"]');
-    if (!trendingDiv) return;
-
-    if (!rooms.length) {
-      trendingDiv.innerHTML = '';
-      return;
-    }
-
-    trendingDiv.innerHTML = rooms.map(function(r) {
-      var startTime = r.startedAt && r.startedAt.toDate 
-        ? r.startedAt.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'})
-        : 'Now';
-
-      return `
-        <div style="min-width:200px; background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-lg); padding:14px; flex-shrink:0; box-shadow:var(--card-shadow)">
-          <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px">
-            <span style="font-size:0.75rem; font-weight:700; color:var(--primary)">${r.courseCode || 'COURSE'}</span>
-            <span style="display:flex; align-items:center; gap:4px; font-size:0.6875rem; font-weight:700; color:var(--error)">
-              <span class="dot dot-live dot-success" style="width:6px; height:6px"></span>
-              LIVE
-            </span>
-          </div>
-          <div style="font-size:0.875rem; font-weight:600; margin-bottom:4px">${r.courseTitle || 'Untitled'}</div>
-          <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:8px">${r.lecturerName || 'Lecturer'}</div>
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px">
-            <span class="room-code" style="font-size:0.75rem">${r.code || ''}</span>
-            <span style="font-size:0.75rem; color:var(--text-muted); display:flex; align-items:center; gap:3px">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-              ${r.studentCount || 0}
-            </span>
-          </div>
-          <button class="btn btn-primary btn-full btn-sm" onclick="LiveNow.joinRoom('${r.id}', '${r.courseCode}', '${r.code}')">Join Now</button>
-        </div>
-      `;
-    }).join('');
+  _syncChips: function() {
+    var self = this;
+    Array.prototype.forEach.call(document.querySelectorAll('#liveFilters [data-filter]'), function(b) {
+      b.className = 'btn btn-sm ' + (b.dataset.filter === self.filter ? 'btn-primary' : 'btn-secondary');
+    });
   },
 
-  /**
-   * Join a room (navigate to listening room)
-   */
-  joinRoom: function(roomId, courseCode, code) {
-    console.log('[LiveNow] Joining room:', roomId);
-    Toast.success('Joining class...');
-    setTimeout(function() {
-      window.location.href = 'listening-room.html?id=' + roomId;
-    }, 500);
+  _bindUI: function() {
+    var self = this;
+
+    document.getElementById('liveFilters').addEventListener('click', function(e) {
+      var btn = e.target.closest('[data-filter]');
+      if (!btn) return;
+      self.filter = btn.dataset.filter;
+      self._syncChips();
+      self._render();
+    });
+
+    document.getElementById('liveRoomsContainer').addEventListener('click', function(e) {
+      var btn = e.target.closest('[data-action="join"]');
+      if (btn) self.joinRoom(btn.dataset.id);
+    });
+
+    var notif = document.getElementById('notifBtn');
+    if (notif) notif.addEventListener('click', function() { Toast.info('No notifications yet'); });
+  },
+
+  /** Hand over to the dashboard, which asks for the room code, checks location and enrolls the student. */
+  joinRoom: function(roomId) {
+    window.location.href = 'student-dashboard.html?join=' + encodeURIComponent(roomId);
   },
 
   destroy: function() {
-    if (this._unsubRooms) this._unsubRooms();
-  },
+    if (this._unsub) this._unsub();
+    this._detachCounts();
+  }
 };
 
-document.addEventListener('DOMContentLoaded', function() {
-  LiveNow.init();
-});
-
-window.addEventListener('beforeunload', function() {
-  LiveNow.destroy();
-});
-
+document.addEventListener('DOMContentLoaded', function() { LiveNow.init(); });
+window.addEventListener('beforeunload', function() { LiveNow.destroy(); });
 window.LiveNow = LiveNow;
