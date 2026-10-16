@@ -94,7 +94,7 @@
       <span class="on-air-dot"></span>
       ON AIR
     </div>
-    <div class="on-air-students">
+    <div class="on-air-students" id="onAirStudents" role="button" tabindex="0" style="cursor:pointer">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
         <circle cx="9" cy="7" r="4"/>
@@ -102,7 +102,7 @@
         <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
       </svg>
       <span id="studentCount">0</span>
-      <span style="font-size:0.8125rem; font-weight:400; color:var(--text-muted)">Students Connected</span>
+      <span style="font-size:0.8125rem; font-weight:400; color:var(--text-muted)">Students Connected ›</span>
     </div>
   </div>
 
@@ -133,6 +133,8 @@
 
     <!-- Tab: Students list -->
     <div class="tab-panel" id="panelStudents">
+      <div id="rosterSummary" class="body-sm text-muted" style="margin-bottom:8px"></div>
+      <input type="search" id="studentSearch" class="form-input" placeholder="Search name or matric number" style="width:100%; margin-bottom:12px">
       <div id="studentsList" class="flex flex-col gap-8">
         <div class="empty-state">
           <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -142,6 +144,8 @@
           <p>No students connected yet.</p>
         </div>
       </div>
+      <div id="leftStudentsWrap" style="margin-top:16px"></div>
+      <a id="fullAttendanceLink" href="lecturer-attendance.html" target="_blank" rel="noopener" class="text-primary body-sm font-semibold" style="display:block; margin-top:16px; text-align:center">Open full attendance (download CSV) ›</a>
     </div>
 
     <!-- Tab: Questions -->
@@ -269,6 +273,8 @@
 <script src="location-service.js"></script>
 <script src="rooms.js"></script>
 <script src="webrtc.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2.15.7/dist/livekit-client.umd.min.js"></script>
+<script src="audio-engine.js"></script>
 <script src="js/speech-to-text.js"></script>
 <script src="js/ai-assistant.js"></script>
 <script src="broadcast.js"></script>
