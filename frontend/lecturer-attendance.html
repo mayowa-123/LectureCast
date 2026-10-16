@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Class Attendance — LectureCast</title>
+  <link rel="stylesheet" href="main.css">
+  <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="responsive.css">
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+  <link rel="stylesheet" href="offline.css">
+  <link rel="manifest" href="manifest.json">
+</head>
+<body data-role="lecturer">
+
+<div class="app-page">
+
+  <!-- ── App Bar ──────────────────────────────────────────── -->
+  <header class="app-bar">
+    <a href="lecturer-dashboard.html" class="app-bar-btn" aria-label="Back">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </a>
+    <h1 class="app-bar-title">Class Attendance</h1>
+    <span style="width:40px"></span>
+  </header>
+
+  <main class="page-content">
+
+    <!-- Pickers -->
+    <div class="form-group">
+      <label class="form-label" for="roomSelect">Class</label>
+      <select id="roomSelect" class="form-input" style="width:100%"></select>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="dateSelect">Date</label>
+      <select id="dateSelect" class="form-input" style="width:100%"></select>
+    </div>
+
+    <!-- Summary + export -->
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin:8px 0 16px">
+      <div id="attSummary" class="body-sm text-muted"></div>
+      <button class="btn btn-primary btn-sm" id="downloadCsvBtn" style="display:none">Download CSV</button>
+    </div>
+
+    <!-- Attendance list -->
+    <div class="flex flex-col gap-12" id="attendanceList">
+      <div class="empty-state"><p>Loading...</p></div>
+    </div>
+
+  </main>
+
+  <!-- ── Bottom Nav (built by app.js from the user's role) ── -->
+  <nav class="bottom-nav"></nav>
+
+</div>
+
+<div id="toast-container"></div>
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="lecturer-attendance.js"></script>
+
+  <script src="offline-store.js"></script>
+  <script src="offline-ui.js"></script>
+</body>
+</html>
