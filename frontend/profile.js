@@ -41,6 +41,12 @@ var ProfileScreen = {
 
     s('profileName',       p.fullName    || 'User');
     s('profileEmail',      p.email       || '');
+    var matricEl = document.getElementById('profileMatric');
+    if (matricEl) {
+      var showMatric = p.role === 'student' && p.studentId;
+      matricEl.textContent = showMatric ? 'Matric No: ' + p.studentId : '';
+      matricEl.style.display = showMatric ? '' : 'none';
+    }
     s('profileUniversity', p.university  || '');
     s('profileFaculty',    p.faculty     || '');
     s('profileDepartment', p.department  || '');
@@ -126,6 +132,11 @@ var ProfileScreen = {
     if (editFull) editFull.addEventListener('click', function() {
       var input = document.getElementById('editFullName');
       if (input) input.value = (self.profile && self.profile.fullName) || '';
+      var isStudent = self.profile && self.profile.role === 'student';
+      var mg = document.getElementById('editMatricGroup');
+      if (mg) mg.style.display = isStudent ? '' : 'none';
+      var mi = document.getElementById('editMatric');
+      if (mi) mi.value = (self.profile && self.profile.studentId) || '';
       Modal.open('editProfileModal');
     });
     var cancelEdit = document.getElementById('cancelEditBtn');
@@ -214,14 +225,20 @@ var ProfileScreen = {
     var name = ((document.getElementById('editFullName') || {}).value || '').trim();
     if (name.length < 2) { Toast.error('Please enter your full name.'); return; }
 
+    var isStudent = this.profile && this.profile.role === 'student';
+    var matric = ((document.getElementById('editMatric') || {}).value || '').trim().toUpperCase();
+    if (isStudent && matric.length < 3) { Toast.error('Please enter your matric number.'); return; }
+    var changes = { fullName: name, updatedAt: Date.now() };
+    if (isStudent) changes.studentId = matric;
+
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     if (!uid) { Toast.error('Please sign in again.'); return; }
 
     var btn = document.getElementById('saveEditBtn');
     setLoading(btn, true);
     try {
-      await db.collection(Collections.USERS).doc(uid).update({ fullName: name, updatedAt: Date.now() });
-      this.profile = Object.assign({}, this.profile || {}, { fullName: name });
+      await db.collection(Collections.USERS).doc(uid).update(changes);
+      this.profile = Object.assign({}, this.profile || {}, changes);
       try { sessionStorage.setItem('lc_demo_user', JSON.stringify(this.profile)); } catch(e) {}
       this._renderProfile();
       Modal.close('editProfileModal');
