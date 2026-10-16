@@ -35,11 +35,11 @@
   <!-- Course header -->
   <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid var(--border); background:var(--surface)">
     <div style="display:flex; align-items:center; gap:10px">
-      <div style="width:40px; height:40px; border-radius:var(--radius); background:var(--primary); display:flex; align-items:center; justify-content:center; color:#fff; font-size:0.75rem; font-weight:800" id="courseCodeBadge">CS101</div>
+      <div style="width:40px; height:40px; border-radius:var(--radius); background:var(--primary); display:flex; align-items:center; justify-content:center; color:#fff; font-size:0.75rem; font-weight:800" id="courseCodeBadge"></div>
       <div>
-        <div style="font-size:0.9375rem; font-weight:700" id="qaCourseTitle">Introduction to Algorithms</div>
+        <div style="font-size:0.9375rem; font-weight:700" id="qaCourseTitle"></div>
         <div style="font-size:0.8125rem; color:var(--text-muted); display:flex; align-items:center; gap:6px">
-          <span id="qaLecturerName">Prof. David Chen</span>
+          <span id="qaLecturerName"></span>
           <span class="dot dot-success dot-live" style="display:inline-block"></span>
           <span style="color:var(--success); font-weight:600">Live</span>
         </div>
@@ -75,101 +75,7 @@
     </div>
 
     <div id="questionsFeed">
-
-      <!-- Sample question (will be replaced by JS) -->
-      <div class="question-card" id="sampleQ1">
-        <div class="question-header">
-          <div class="avatar" style="background:#3b82f6">JM</div>
-          <div>
-            <div class="question-name">Jessica Miller</div>
-          </div>
-          <span class="question-time">2 min ago</span>
-        </div>
-        <p class="question-text">Can you explain the time complexity?</p>
-        <div class="question-footer">
-          <button class="like-btn" data-qid="q1">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/>
-              <path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/>
-            </svg>
-            Like <span>12</span>
-          </button>
-          <span class="badge badge-success" style="margin-left:auto">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="20 6 9 17 4 12"/>
-            </svg>
-            Answered
-          </span>
-        </div>
-        <!-- Lecturer response -->
-        <div class="lecturer-response">
-          <div class="lecturer-response-header">
-            <span class="lecturer-response-label">
-              <div class="avatar" style="background:var(--primary); width:24px; height:24px; font-size:0.625rem">DC</div>
-              Lecturer Response
-            </span>
-            <button style="color:var(--text-muted); background:none; border:none; cursor:pointer; font-size:0.75rem">▲</button>
-          </div>
-          <p class="lecturer-response-text">The time complexity depends on the input size n. For this algorithm, it's O(n log n) in the average case.</p>
-          <p class="lecturer-response-time">1 min ago</p>
-        </div>
-      </div>
-
-      <div class="question-card" id="sampleQ2">
-        <div class="question-header">
-          <div class="avatar" style="background:#8b5cf6">AL</div>
-          <div>
-            <div class="question-name">Aarav Lee</div>
-          </div>
-          <span class="question-time">4 min ago</span>
-        </div>
-        <p class="question-text">What about space complexity?</p>
-        <div class="question-footer">
-          <button class="like-btn">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/>
-              <path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/>
-            </svg>
-            Like <span>8</span>
-          </button>
-          <span class="badge badge-success" style="margin-left:auto">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="20 6 9 17 4 12"/>
-            </svg>
-            Answered
-          </span>
-        </div>
-        <div class="lecturer-response" style="border-left-color:var(--success)">
-          <div class="lecturer-response-header">
-            <span class="lecturer-response-label" style="color:var(--success)">
-              <div class="avatar" style="background:var(--success); width:24px; height:24px; font-size:0.625rem">DC</div>
-              Lecturer Response
-            </span>
-            <button style="color:var(--text-muted); background:none; border:none; cursor:pointer; font-size:0.75rem">▲</button>
-          </div>
-          <p class="lecturer-response-text">Good question! The space complexity is O(n) because we use an auxiliary array.</p>
-          <p class="lecturer-response-time">2 min ago</p>
-        </div>
-      </div>
-
-      <div class="question-card" id="sampleQ3">
-        <div class="question-header">
-          <div class="avatar" style="background:#f97316">SR</div>
-          <div><div class="question-name">Sophie Rose</div></div>
-          <span class="question-time">6 min ago</span>
-        </div>
-        <p class="question-text">How does this compare to quicksort?</p>
-        <div class="question-footer">
-          <button class="like-btn">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/>
-              <path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/>
-            </svg>
-            Like <span>5</span>
-          </button>
-        </div>
-      </div>
-
+      <div class="empty-state" style="padding:40px 16px"><p>Loading...</p></div>
     </div>
 
     <p style="text-align:center; font-size:0.75rem; color:var(--text-muted); padding:12px 16px">
