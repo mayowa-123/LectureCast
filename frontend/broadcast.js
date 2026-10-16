@@ -15,6 +15,21 @@ var rtdbTimestamp   = window.LectureCastFirebase.rtdbTimestamp;
 var _currentUser = null;
 try { var _raw = sessionStorage.getItem('lc_demo_user'); if (_raw) _currentUser = JSON.parse(_raw); } catch(e) {}
 
+function bcEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function bcAgo(ts) {
+  if (!ts) return '';
+  var m = Math.floor((Date.now() - ts) / 60000);
+  if (m < 1)  return 'just now';
+  if (m < 60) return m + 'm ago';
+  var h = Math.floor(m / 60);
+  return h < 24 ? h + 'h ago' : Math.floor(h / 24) + 'd ago';
+}
+
 var BroadcastScreen = {
   roomId:       null,
   roomData:     null,
@@ -57,6 +72,7 @@ var BroadcastScreen = {
       this._listenQuestions();
       this._bindUI();
       initTabs('broadcastTabs');
+      this._startRoster();
     }
   },
 
@@ -213,6 +229,207 @@ var BroadcastScreen = {
     this._listeners.push({ ref: ref, event: 'value' });
   },
 
+  /* ============================================================
+     LIVE ROSTER: who is in class, their matric number and connection
+     ============================================================ */
+
+  _liveUids:   {},      // uid -> RTDB presence value (students currently connected)
+  _attendance: [],      // attendance records for this room
+  _peerReport: {},      // uid -> { state, rttMs, lossPct, jitterMs }
+  _userCache:  {},      // uid -> users doc data
+  _rosterStarted: false,
+
+  _startRoster: function() {
+    if (this._rosterStarted) return;
+    this._rosterStarted = true;
+    var self = this;
+
+    // Who is connected right now (removed automatically when a student disconnects)
+    var ref = rtdb.ref(RTPaths.roomStudents(this.roomId));
+    ref.on('value', function(snap) {
+      var live = {};
+      snap.forEach(function(c) { live[c.key] = c.val() || {}; });
+      self._liveUids = live;
+      self._renderRoster();
+    });
+    this._listeners.push({ ref: ref, event: 'value' });
+
+    // Names, matric numbers and who has left (single equality filter, no index needed)
+    this._unsubRoster = db.collection(Collections.ATTENDANCE).where('roomId', '==', this.roomId)
+      .onSnapshot(function(snap) {
+        self._attendance = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); });
+        self._renderRoster();
+      }, function(err) { console.warn('[Roster] attendance listener failed:', err); });
+
+    // Connection quality, measured from this device
+    this._statsTimer = setInterval(async function() {
+      try { self._peerReport = await Broadcaster.getConnectionReport(); } catch(e) {}
+      self._renderRoster();
+    }, 4000);
+
+    var search = document.getElementById('studentSearch');
+    if (search) search.addEventListener('input', function() { self._renderRoster(); });
+
+    var link = document.getElementById('fullAttendanceLink');
+    if (link) link.href = 'lecturer-attendance.html?room=' + encodeURIComponent(this.roomId);
+
+    // Tapping the "N Students Connected" bar opens the Students tab
+    var bar = document.getElementById('onAirStudents');
+    var openTab = function() {
+      var tab = document.getElementById('tabStudents');
+      if (tab) tab.click();
+      window.scrollTo(0, 0);
+    };
+    if (bar) {
+      bar.addEventListener('click', openTab);
+      bar.addEventListener('keydown', function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTab(); } });
+    }
+  },
+
+  _stopRoster: function() {
+    if (this._statsTimer) { clearInterval(this._statsTimer); this._statsTimer = null; }
+    if (this._unsubRoster) { this._unsubRoster(); this._unsubRoster = null; }
+    this._rosterStarted = false;
+  },
+
+  _toDate: function(ts) {
+    if (!ts) return null;
+    if (ts.toDate) return ts.toDate();
+    if (typeof ts === 'number') return new Date(ts);
+    return null;
+  },
+
+  _timeStr: function(d) {
+    return d ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+  },
+
+  /** How well is this student connected? rank: lower = needs attention first */
+  _quality: function(peer) {
+    if (!peer) return { key: 'connecting', label: 'Connecting…', rank: 1 };
+    if (peer.quality) {   // reported by the media server
+      if (peer.quality === 'excellent') return { key: 'good', label: 'Excellent', rank: 3.5 };
+      if (peer.quality === 'good')      return { key: 'good', label: 'Good', rank: 3 };
+      if (peer.quality === 'poor')      return { key: 'bad', label: 'Poor', rank: 0.5 };
+      if (peer.quality === 'lost')      return { key: 'bad', label: 'Disconnected', rank: 0 };
+      return { key: 'connecting', label: 'Connecting…', rank: 1 };
+    }
+    var st = peer.state;
+    if (st === 'failed' || st === 'disconnected' || st === 'closed') return { key: 'bad', label: 'Disconnected', rank: 0 };
+    if (st !== 'connected') return { key: 'connecting', label: 'Connecting…', rank: 1 };
+    var rtt = peer.rttMs, loss = peer.lossPct;
+    if ((rtt !== null && rtt > 800) || (loss !== null && loss > 15)) return { key: 'bad', label: 'Poor', rank: 0.5 };
+    if ((rtt !== null && rtt > 300) || (loss !== null && loss > 5))  return { key: 'fair', label: 'Fair', rank: 2 };
+    return { key: 'good', label: 'Good', rank: 3 };
+  },
+
+  /** Look up profiles for students we have no attendance record for yet. */
+  _ensureUsers: function(uids) {
+    var self = this;
+    var missing = uids.filter(function(u) { return !self._userCache[u]; });
+    if (!missing.length) return;
+    missing.forEach(function(u) { self._userCache[u] = {}; });   // mark as requested
+    Promise.all(missing.map(function(u) {
+      return db.collection(Collections.USERS).doc(u).get().then(function(s) {
+        self._userCache[u] = s.exists ? s.data() : {};
+      }).catch(function() {});
+    })).then(function() { self._renderRoster(); });
+  },
+
+  _renderRoster: function() {
+    var self = this;
+    var list = document.getElementById('studentsList');
+    if (!list) return;
+
+    // This session's attendance records only
+    var since = (this.startTime || 0) - 2 * 60 * 1000;
+    var latest = {};   // uid -> newest record this session
+    this._attendance.forEach(function(r) {
+      var j = self._toDate(r.joinedAt);
+      if (!j || j.getTime() < since) return;
+      var prev = latest[r.studentId];
+      if (!prev || j > self._toDate(prev.joinedAt)) latest[r.studentId] = r;
+    });
+
+    var liveIds = Object.keys(this._liveUids);
+    this._ensureUsers(liveIds.filter(function(u) { return !latest[u]; }));
+
+    var q = ((document.getElementById('studentSearch') || {}).value || '').trim().toLowerCase();
+    var matches = function(row) {
+      return !q || row.name.toLowerCase().indexOf(q) !== -1 || row.matric.toLowerCase().indexOf(q) !== -1;
+    };
+
+    var rows = liveIds.map(function(uid) {
+      var rec = latest[uid] || {};
+      var user = self._userCache[uid] || {};
+      return {
+        uid: uid,
+        name: rec.studentName || user.fullName || 'Student',
+        matric: rec.matricNumber || user.studentId || '',
+        joined: self._toDate(rec.joinedAt) || self._toDate((self._liveUids[uid] || {}).joinedAt),
+        peer: self._peerReport[uid],
+        q: self._quality(self._peerReport[uid])
+      };
+    });
+
+    // Counts for the summary line (before search filtering)
+    var counts = { good: 0, fair: 0, bad: 0, connecting: 0 };
+    rows.forEach(function(r) { counts[r.q.key]++; });
+    var summary = document.getElementById('rosterSummary');
+    if (summary) {
+      summary.innerHTML = rows.length
+        ? '<strong>' + rows.length + '</strong> in class · <span style="color:#16a34a">' + counts.good + ' good</span> · <span style="color:#d97706">' + counts.fair + ' fair</span> · <span style="color:#dc2626">' + counts.bad + ' poor</span>' + (counts.connecting ? ' · ' + counts.connecting + ' connecting' : '')
+        : '';
+    }
+
+    rows = rows.filter(matches).sort(function(a, b) { return (a.q.rank - b.q.rank) || a.name.localeCompare(b.name); });
+
+    var colors = { good: '#16a34a', fair: '#d97706', bad: '#dc2626', connecting: '#6b7280' };
+
+    if (!rows.length) {
+      list.innerHTML = '<div class="empty-state"><p>' + (liveIds.length ? 'No student matches your search.' : 'No students connected yet.') + '</p></div>';
+    } else {
+      list.innerHTML = rows.map(function(r) {
+        var p = r.peer || {};
+        var detail = [];
+        if (p.rttMs !== null && p.rttMs !== undefined) detail.push(p.rttMs + ' ms');
+        if (p.lossPct !== null && p.lossPct !== undefined) detail.push(p.lossPct + '% loss');
+        var c = colors[r.q.key];
+        return '<div class="attendance-item" style="align-items:center">' +
+          '<div class="attendance-item-body">' +
+            '<div class="attendance-item-code">' + bcEsc(r.name) + '</div>' +
+            '<div class="attendance-item-name">' + (r.matric ? 'Matric: ' + bcEsc(r.matric) : '<span class="text-muted">No matric number</span>') + '</div>' +
+            (r.joined ? '<div class="text-muted" style="font-size:0.75rem">Joined ' + bcEsc(self._timeStr(r.joined)) + '</div>' : '') +
+          '</div>' +
+          '<div style="text-align:right; white-space:nowrap">' +
+            '<div style="font-weight:600; font-size:0.8125rem; color:' + c + '"><span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:' + c + '; margin-right:6px"></span>' + bcEsc(r.q.label) + '</div>' +
+            (detail.length ? '<div class="text-muted" style="font-size:0.75rem">' + bcEsc(detail.join(' · ')) + '</div>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    // Students who were in this class session but are no longer connected
+    var leftRows = Object.keys(latest).filter(function(uid) { return !self._liveUids[uid]; }).map(function(uid) {
+      var rec = latest[uid];
+      var user = self._userCache[uid] || {};
+      return { name: rec.studentName || user.fullName || 'Student', matric: rec.matricNumber || user.studentId || '', left: self._toDate(rec.leftAt) };
+    }).filter(matches).sort(function(a, b) { return a.name.localeCompare(b.name); });
+
+    var wrap = document.getElementById('leftStudentsWrap');
+    if (wrap) {
+      wrap.innerHTML = leftRows.length
+        ? '<details><summary class="body-sm font-semibold" style="cursor:pointer">Left the class (' + leftRows.length + ')</summary>' +
+          '<div class="flex flex-col gap-8" style="margin-top:8px">' + leftRows.map(function(r) {
+            return '<div class="attendance-item"><div class="attendance-item-body">' +
+              '<div class="attendance-item-code">' + bcEsc(r.name) + '</div>' +
+              '<div class="attendance-item-name">' + (r.matric ? 'Matric: ' + bcEsc(r.matric) : 'No matric number') + '</div>' +
+              '<div class="text-muted" style="font-size:0.75rem">' + (r.left ? 'Left ' + bcEsc(self._timeStr(r.left)) : 'Disconnected') + '</div>' +
+            '</div></div>';
+          }).join('') + '</div></details>'
+        : '';
+    }
+  },
+
   _listenQuestions: function() {
     var self    = this;
     var ref     = rtdb.ref(RTPaths.roomQuestions(this.roomId));
@@ -222,8 +439,11 @@ var BroadcastScreen = {
       if (isFirst) { isFirst = false; }
 
       var questions = [];
+      self._questionsById = {};
       snap.forEach(function(child) {
-        questions.push(Object.assign({ id: child.key }, child.val()));
+        var item = Object.assign({ id: child.key }, child.val());
+        questions.push(item);
+        self._questionsById[child.key] = item;
       });
       questions.sort(function(a, b) { return (b.timestamp || 0) - (a.timestamp || 0); });
       self._renderQuestions(questions);
@@ -244,6 +464,7 @@ var BroadcastScreen = {
     if (!container) return;
 
     if (!questions.length) {
+      container.innerHTML = '';
       if (empty) empty.classList.remove('hidden');
       return;
     }
@@ -253,35 +474,70 @@ var BroadcastScreen = {
       var initials = (q.studentName || 'ST').split(' ').map(function(w){return w[0]||'';}).slice(0,2).join('').toUpperCase();
       var colors   = ['#3b82f6','#8b5cf6','#f97316','#ef4444','#22c55e','#06b6d4','#f59e0b','#ec4899'];
       var color    = colors[Math.abs(q.studentName ? q.studentName.charCodeAt(0) : 0) % colors.length];
-      var timeAgo  = q.timestamp ? Math.round((Date.now() - q.timestamp) / 60000) + 'm ago' : '';
+      var id       = bcEsc(q.id);
 
-      return '<div class="lecturer-q-card" id="q_' + q.id + '">' +
+      return '<div class="lecturer-q-card" id="q_' + id + '">' +
         '<div class="lecturer-q-header">' +
-          '<div class="avatar" style="background:' + color + ';width:36px;height:36px;font-size:0.8125rem">' + initials + '</div>' +
-          '<span class="lecturer-q-name">' + (q.studentName || 'Student') + '</span>' +
-          '<span class="lecturer-q-time">' + timeAgo + '</span>' +
+          '<div class="avatar" style="background:' + color + ';width:36px;height:36px;font-size:0.8125rem">' + bcEsc(initials) + '</div>' +
+          '<span class="lecturer-q-name">' + bcEsc(q.studentName || 'Student') + '</span>' +
+          '<span class="lecturer-q-time">' + bcEsc(bcAgo(q.timestamp)) + '</span>' +
           (q.answered ? '<span class="badge badge-success">Answered</span>' : '') +
         '</div>' +
-        '<p class="lecturer-q-text">' + (q.text || '') + '</p>' +
+        '<p class="lecturer-q-text">' + bcEsc(q.text || '') + '</p>' +
+        ((q.likes || 0) > 0 ? '<div class="text-muted" style="font-size:0.75rem; margin-bottom:8px">👍 ' + (q.likes || 0) + ' student' + (q.likes === 1 ? '' : 's') + ' want this answered</div>' : '') +
+        (q.lecturerAnswer ? '<div style="background:var(--surface); border-radius:var(--radius); padding:10px; margin-bottom:8px; font-size:0.8125rem"><strong>Your answer:</strong> ' + bcEsc(q.lecturerAnswer) + '</div>' : '') +
         '<div class="lecturer-q-actions">' +
-          '<button class="btn btn-primary btn-sm" onclick="BroadcastScreen.answerQuestion(\'' + q.id + '\',\'' + (q.studentName||'').replace(/'/g,"\\'") + '\')">' +
-            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Answer</button>' +
-          '<button class="btn btn-success btn-sm" onclick="BroadcastScreen.markAnswered(\'' + q.id + '\')" ' + (q.answered ? 'disabled' : '') + '>' +
-            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Mark Answered</button>' +
+          '<button class="btn btn-primary btn-sm" data-qaction="answer" data-qid="' + id + '">' + (q.lecturerAnswer ? 'Edit Answer' : 'Answer') + '</button>' +
+          '<button class="btn btn-success btn-sm" data-qaction="done" data-qid="' + id + '" ' + (q.answered ? 'disabled' : '') + '>Mark Answered</button>' +
         '</div>' +
       '</div>';
     }).join('');
   },
 
-  answerQuestion: function(qId, studentName) {
-    var text = window.prompt('Your answer to ' + (studentName || 'student') + '\'s question:');
-    if (!text || !text.trim()) return;
-    rtdb.ref(RTPaths.roomQuestions(this.roomId) + '/' + qId).update({
-      answered:       true,
-      lecturerAnswer: text.trim(),
-      answeredAt:     firebase.database.ServerValue.TIMESTAMP,
-    });
-    Toast.success('Answer sent to students.');
+  answerQuestion: function(qId) {
+    var self = this;
+    var q = (this._questionsById || {})[qId] || {};
+
+    var old = document.getElementById('answerOverlay');
+    if (old) old.remove();
+
+    var overlay = document.createElement('div');
+    overlay.id = 'answerOverlay';
+    overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:9999;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;';
+    overlay.innerHTML =
+      '<div style="background:#fff;color:#111;border-radius:16px 16px 0 0;padding:20px;width:100%;max-width:480px;box-sizing:border-box;">' +
+        '<div style="font-size:13px;color:#666;margin-bottom:4px;">' + bcEsc(q.studentName || 'Student') + ' asked:</div>' +
+        '<div style="font-size:15px;font-weight:600;margin-bottom:12px;">' + bcEsc(q.text || '') + '</div>' +
+        '<textarea id="answerText" maxlength="500" rows="4" placeholder="Type your answer…" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px;"></textarea>' +
+        '<div style="display:flex;gap:8px;margin-top:12px;">' +
+          '<button id="answerCancel" style="flex:1;padding:12px;border:0;border-radius:10px;background:#e5e7eb;color:#111;font-size:16px;">Cancel</button>' +
+          '<button id="answerSend" style="flex:1;padding:12px;border:0;border-radius:10px;background:#0f766e;color:#fff;font-size:16px;">Send answer</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+
+    var box = document.getElementById('answerText');
+    box.value = q.lecturerAnswer || '';
+    box.focus();
+
+    document.getElementById('answerCancel').onclick = function() { overlay.remove(); };
+    document.getElementById('answerSend').onclick = async function() {
+      var text = box.value.trim();
+      if (!text) { Toast.error('Type your answer first.'); return; }
+      this.disabled = true;
+      try {
+        await rtdb.ref(RTPaths.roomQuestions(self.roomId) + '/' + qId).update({
+          answered:       true,
+          lecturerAnswer: text,
+          answeredAt:     firebase.database.ServerValue.TIMESTAMP,
+        });
+        overlay.remove();
+        Toast.success('Answer sent to students.');
+      } catch(e) {
+        this.disabled = false;
+        Toast.error('Could not send the answer. Check your connection.');
+      }
+    };
   },
 
   markAnswered: function(qId) {
@@ -291,6 +547,15 @@ var BroadcastScreen = {
 
   _bindUI: function() {
     var self = this;
+
+    // Question buttons (set with data attributes, so nothing user-written is ever used as code)
+    var qlist = document.getElementById('questionsList');
+    if (qlist) qlist.addEventListener('click', function(e) {
+      var btn = e.target.closest('[data-qaction]');
+      if (!btn) return;
+      if (btn.dataset.qaction === 'answer') self.answerQuestion(btn.dataset.qid);
+      if (btn.dataset.qaction === 'done')   self.markAnswered(btn.dataset.qid);
+    });
 
     // Notes textarea auto-resize
     var textarea = document.getElementById('notesTextarea');
@@ -402,6 +667,7 @@ var BroadcastScreen = {
   },
 
   destroy: function() {
+    this._stopRoster();
     this._listeners.forEach(function(l) { l.ref.off(l.event); });
     this._listeners = [];
   },
