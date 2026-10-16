@@ -153,6 +153,9 @@ var LocationService = {
    * Calculate distance between two points (Haversine formula)
    * Returns distance in kilometers
    */
+  // Maximum distance (km) between a student and the lecturer's saved location
+  GEOFENCE_KM: 1,
+
   calculateDistance: function(lat1, lng1, lat2, lng2) {
     var R = 6371; // Earth's radius in km
     var dLat = (lat2 - lat1) * Math.PI / 180;
