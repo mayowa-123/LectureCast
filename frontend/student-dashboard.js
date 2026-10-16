@@ -24,6 +24,8 @@ var StudentDashboard = {
   _selectedDepartment: null,
 
   init: function() {
+    StudentDashboard._ensureMatricNumber();
+    StudentDashboard._handleJoinParam();
     var role = _currentUser ? _currentUser.role : null;
     if (role && role !== 'student') {
       window.location.href = 'lecturer-dashboard.html';
@@ -484,6 +486,95 @@ var StudentDashboard = {
     };
   },
 
+  /**
+   * Arriving from the Live tab (?join=ROOM_ID): open the same room-code and location check
+   * used when joining from this page, so there is only one way into a class.
+   */
+  _handleJoinParam: async function() {
+    var roomId = new URLSearchParams(window.location.search).get('join');
+    if (!roomId) return;
+    try { window.history.replaceState(null, '', window.location.pathname); } catch(e) {}
+
+    var user = auth.currentUser;
+    if (!user) {
+      user = await new Promise(function(resolve) {
+        var off = auth.onAuthStateChanged(function(u) { off(); resolve(u); });
+      });
+    }
+    if (!user) return;
+
+    try {
+      var snap = await db.collection(Collections.ROOMS).doc(roomId).get();
+      var d = snap.exists ? snap.data() : null;
+      if (!d || d.status !== 'live') {
+        Toast.error('That class is no longer live.');
+        return;
+      }
+      StudentDashboard.askForCode(
+        snap.id, d.courseCode, d.code,
+        typeof d.roomLat === 'number' ? d.roomLat : null,
+        typeof d.roomLng === 'number' ? d.roomLng : null
+      );
+    } catch(e) {
+      console.error('[Join] could not open class:', e);
+      Toast.error('Could not open that class. Try again.');
+    }
+  },
+
+  /**
+   * Attendance needs a matric number. New Google signups and older accounts have none, so ask once.
+   */
+  _ensureMatricNumber: async function() {
+    if (!_currentUser || _currentUser.role !== 'student' || _currentUser.studentId) return;
+
+    var user = auth.currentUser;
+    if (!user) {
+      user = await new Promise(function(resolve) {
+        var off = auth.onAuthStateChanged(function(u) { off(); resolve(u); });
+      });
+    }
+    if (!user) return;
+
+    try {
+      var snap = await db.collection(Collections.USERS).doc(user.uid).get();
+      if (snap.exists && snap.data().studentId) {
+        _currentUser.studentId = snap.data().studentId;
+        try { sessionStorage.setItem('lc_demo_user', JSON.stringify(_currentUser)); } catch(e) {}
+        return;
+      }
+    } catch(e) { return; }  // offline: ask next time
+
+    var overlay = document.createElement('div');
+    overlay.id = 'matricPrompt';
+    overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.innerHTML =
+      '<div style="background:#fff;color:#111;border-radius:16px;padding:24px;max-width:360px;width:100%;text-align:center;">' +
+        '<h3 style="margin:0 0 8px;">One more thing</h3>' +
+        '<p style="font-size:14px;color:#444;margin:0 0 16px;">Enter your matric number so your lecturers can record your attendance.</p>' +
+        '<input id="matricPromptInput" type="text" maxlength="30" autocapitalize="characters" placeholder="e.g. 20/52HA012" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px;margin-bottom:8px;">' +
+        '<p id="matricPromptError" style="font-size:13px;color:#b00020;margin:0 0 12px;min-height:16px;"></p>' +
+        '<button id="matricPromptSave" style="width:100%;padding:12px;border:0;border-radius:10px;background:#0f766e;color:#fff;font-size:16px;">Save</button>' +
+      '</div>';
+    document.body.appendChild(overlay);
+
+    document.getElementById('matricPromptSave').onclick = async function() {
+      var val = document.getElementById('matricPromptInput').value.trim().toUpperCase();
+      var err = document.getElementById('matricPromptError');
+      if (val.length < 3) { err.textContent = 'Please enter your matric number.'; return; }
+      this.disabled = true;
+      try {
+        await db.collection(Collections.USERS).doc(user.uid).update({ studentId: val, updatedAt: Date.now() });
+        _currentUser.studentId = val;
+        try { sessionStorage.setItem('lc_demo_user', JSON.stringify(_currentUser)); } catch(e) {}
+        overlay.remove();
+        Toast.success('Matric number saved.');
+      } catch(e) {
+        this.disabled = false;
+        err.textContent = 'Could not save. Check your connection and try again.';
+      }
+    };
+  },
+
   _bindCodeDialog: function() {
     // Implemented elsewhere
   },
@@ -580,7 +671,7 @@ var StudentDashboard = {
           console.log('[JOIN] Distance:', distance.toFixed(2), 'km');
           
           // ✅ Keep 1km geofencing
-          if (distance > 1) {
+          if (distance > (typeof LocationService !== 'undefined' ? LocationService.GEOFENCE_KM : 1)) {
             statusEl.innerHTML = `❌ Too far from class (${distance.toFixed(1)}km away)`;
             joinBtn.disabled = true;
             joinBtn.style.opacity = '0.5';
@@ -610,43 +701,19 @@ var StudentDashboard = {
         function(err) {
           console.warn('[JOIN] Geolocation error:', err);
           var statusEl = document.getElementById('joinStatus');
-          statusEl.innerHTML = `⚠️ Location: ${err.message}`;
-          
-          // Still allow join without location
+          statusEl.innerHTML = '❌ Location is required to join this class. Turn on location, allow it for this site, then reopen this dialog.';
           var joinBtn = document.getElementById('joinConfirmBtn');
-          joinBtn.disabled = false;
-          joinBtn.style.opacity = '1';
-          
-          joinBtn.onclick = function() {
-            var inputCode = document.getElementById('codeInput').value.toUpperCase();
-            if (inputCode !== expectedCode) {
-              alert('Invalid code');
-              return;
-            }
-            self._joinRoom(roomId, courseCode);
-            document.getElementById('joinRoomDialog').remove();
-          };
+          joinBtn.disabled = true;
+          joinBtn.style.opacity = '0.5';
         }
       );
     } else {
       console.warn('[JOIN] Geolocation not supported');
       var statusEl = document.getElementById('joinStatus');
-      statusEl.innerHTML = '⚠️ Location services not available';
-      
-      // Still allow join
+      statusEl.innerHTML = '❌ This device or browser does not support location, which is required to join this class.';
       var joinBtn = document.getElementById('joinConfirmBtn');
-      joinBtn.disabled = false;
-      joinBtn.style.opacity = '1';
-      
-      joinBtn.onclick = function() {
-        var inputCode = document.getElementById('codeInput').value.toUpperCase();
-        if (inputCode !== expectedCode) {
-          alert('Invalid code');
-          return;
-        }
-        self._joinRoom(roomId, courseCode);
-        document.getElementById('joinRoomDialog').remove();
-      };
+      joinBtn.disabled = true;
+      joinBtn.style.opacity = '0.5';
     }
   },
 
@@ -662,7 +729,7 @@ var StudentDashboard = {
       return;
     }
 
-    alert('Joining class...');
+    Toast.info('Joining class...');
     var now = new Date();
     var studentName = _currentUser ? _currentUser.fullName : 'Student';
     var enrollment = {
