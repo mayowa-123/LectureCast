@@ -25,8 +25,19 @@ function friendlyError(code) {
     'auth/weak-password':         'Password must be at least 6 characters.',
     'auth/popup-closed-by-user':  'Sign-in was cancelled.',
     'auth/invalid-credential':    'Email or password is incorrect.',
+    'auth/unauthorized-domain':   'Google sign-in is not allowed on this website yet. In Firebase, go to Authentication > Settings > Authorized domains and add "' + window.location.hostname + '".',
+    'auth/operation-not-allowed': 'Google sign-in is switched off. In Firebase, go to Authentication > Sign-in method and enable Google.',
+    'auth/popup-blocked':         'Your browser blocked the Google window. Allow pop-ups for this site and try again.',
+    'auth/cancelled-popup-request':'Sign-in was cancelled.',
+    'auth/account-exists-with-different-credential': 'An account with this email already exists. Sign in with your email and password instead.',
+    'auth/web-storage-unsupported':'Your browser is blocking storage needed to sign in. Turn off private mode or try Chrome.',
   };
-  return map[code] || 'Something went wrong. Please try again.';
+  return map[code] || ('Something went wrong' + (code ? ' (' + code + ')' : '') + '. Please try again.');
+}
+
+// Google blocks sign-in inside other apps' built-in browsers (WhatsApp, Facebook, etc.)
+function isInAppBrowser() {
+  return /FBAN|FBAV|Instagram|Line\/|MicroMessenger|; wv\)|WhatsApp|Snapchat|TikTok/i.test(navigator.userAgent || '');
 }
 
 // ── LOGIN ─────────────────────────────────────────────────────
@@ -89,46 +100,71 @@ var AuthModule = {
     }
   },
 
-  handleGoogleLogin: async function() {
-    var btn = document.getElementById('googleLoginBtn');
-    setLoading(btn, true);
+  /** Google popup first; if the browser blocks it, fall back to a full-page redirect. */
+  _googleAuth: async function() {
     try {
       var result = await auth.signInWithPopup(googleProvider);
-      var user   = result.user;
-      var snap   = await db.collection(Collections.USERS).doc(user.uid).get();
-
-      if (!snap.exists) {
-        // New Google user — create profile
-        var profile = {
-          uid:        user.uid,
-          email:      user.email,
-          fullName:   user.displayName || '',
-          role:       'student',
-          photoURL:   user.photoURL || '',
-          university: '',
-          faculty:    '',
-          department: '',
-          createdAt:  serverTimestamp(),
-          provider:   'google',
-          preferences: {
-            darkMode: false, screenAwake: true,
-            notifications: true, audioQuality: 'high',
-            micVolume: 70, speakerVolume: 80,
-          }
-        };
-        await db.collection(Collections.USERS).doc(user.uid).set(profile);
-        sessionStorage.setItem('lc_demo_user', JSON.stringify(profile));
-        window.location.href = 'student-dashboard.html';
-      } else {
-        var data = snap.data();
-        sessionStorage.setItem('lc_demo_user', JSON.stringify(data));
-        window.location.href = data.role === 'lecturer'
-          ? 'lecturer-dashboard.html' : 'student-dashboard.html';
+      return result.user;
+    } catch (err) {
+      if (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment') {
+        await auth.signInWithRedirect(googleProvider);
+        return null;   // the page is navigating away
       }
-    } catch(err) {
-      setLoading(btn, false);
-      Toast.error(friendlyError(err.code));
+      throw err;
     }
+  },
+
+  _profileComplete: function(data) {
+    return !!(data && data.role && data.university && data.department);
+  },
+
+  /** After Google confirms who they are: sign them in, or collect the details we still need. */
+  _afterGoogle: async function(user, page) {
+    var snap = await db.collection(Collections.USERS).doc(user.uid).get();
+    var data = snap.exists ? snap.data() : null;
+
+    if (AuthModule._profileComplete(data)) {
+      sessionStorage.setItem('lc_demo_user', JSON.stringify(data));
+      window.location.href = data.role === 'lecturer' ? 'lecturer-dashboard.html' : 'student-dashboard.html';
+      return;
+    }
+
+    // New (or unfinished) Google account: ask for role, name and school details
+    if (page === 'signup') SignupModule.startGoogleMode(user, data);
+    else window.location.href = 'signup.html?google=1';
+  },
+
+  _googleFlow: async function(btnId, page) {
+    var btn = document.getElementById(btnId);
+    if (isInAppBrowser()) {
+      Toast.error('Google sign-in does not work inside this app. Open this page in Chrome or Safari.');
+      return;
+    }
+    setLoading(btn, true);
+    try {
+      var user = await AuthModule._googleAuth();
+      if (!user) return;
+      await AuthModule._afterGoogle(user, page);
+    } catch (err) {
+      console.error('[Google] sign-in failed:', err.code, err.message);
+      setLoading(btn, false);
+      if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
+        Toast.info('Sign-in was cancelled.');
+      } else {
+        Toast.error(friendlyError(err.code));
+      }
+    }
+  },
+
+  handleGoogleLogin: function() {
+    try { sessionStorage.removeItem('lc_signup_role'); } catch(e) {}
+    return AuthModule._googleFlow('googleLoginBtn', 'login');
+  },
+
+  handleGoogleSignup: function() {
+    var roleEl = document.querySelector('input[name="role"]:checked');
+    try { sessionStorage.setItem('lc_signup_role', roleEl ? roleEl.value : 'student'); } catch(e) {}
+    return AuthModule._googleFlow('googleSignupBtn', 'signup');
   }
 };
 
@@ -140,8 +176,16 @@ var SignupModule = {
     university: '', faculty: '', department: '',
   },
   currentStep: 1,
+  googleUser: null,
+  _existingProfile: null,
+  _initialized: false,
 
   init: function() {
+    // The page asks for init twice (auth.js and an inline script); binding twice would
+    // double every click, including the final "Create Account".
+    if (this._initialized) return;
+    this._initialized = true;
+
     this._bindStep1();
     this._bindStep2();
     this._bindStep3();
@@ -150,15 +194,19 @@ var SignupModule = {
     var radios = document.querySelectorAll('input[name="role"]');
     var self = this;
     radios.forEach(function(radio) {
-      radio.addEventListener('change', function(e) {
-        self.data.role = e.target.value;
-        var isLecturer = e.target.value === 'lecturer';
-        var sg = document.getElementById('studentIdGroup');
-        var stg = document.getElementById('staffIdGroup');
-        if (sg)  sg.classList.toggle('hidden', isLecturer);
-        if (stg) stg.classList.toggle('hidden', !isLecturer);
-      });
+      radio.addEventListener('change', function(e) { self._applyRole(e.target.value); });
     });
+
+    // Arrived from the login page after a first-time Google sign-in
+    if (new URLSearchParams(window.location.search).get('google') === '1') {
+      var off = auth.onAuthStateChanged(function(u) {
+        off();
+        if (!u) return;
+        db.collection(Collections.USERS).doc(u.uid).get().then(function(snap) {
+          self.startGoogleMode(u, snap.exists ? snap.data() : null);
+        });
+      });
+    }
 
     // Password strength
     var pwEl = document.getElementById('signupPassword');
@@ -176,6 +224,51 @@ var SignupModule = {
         if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
       });
     }
+  },
+
+  _applyRole: function(role) {
+    this.data.role = role;
+    var radio = document.querySelector('input[name="role"][value="' + role + '"]');
+    if (radio) radio.checked = true;
+    var isLecturer = role === 'lecturer';
+    var sg = document.getElementById('studentIdGroup');
+    var stg = document.getElementById('staffIdGroup');
+    if (sg)  sg.classList.toggle('hidden', isLecturer);
+    if (stg) stg.classList.toggle('hidden', !isLecturer);
+  },
+
+  /** Google has verified the person. We only still need role, name, matric/staff ID and school. */
+  startGoogleMode: function(user, existing) {
+    this.googleUser = user;
+    this._existingProfile = existing;
+    this.data.email = user.email || '';
+
+    var savedRole = null;
+    try { savedRole = sessionStorage.getItem('lc_signup_role'); } catch(e) {}
+    this._applyRole((existing && existing.role) || savedRole || this.data.role || 'student');
+
+    var nameEl = document.getElementById('signupFullName');
+    if (nameEl && !nameEl.value) nameEl.value = (existing && existing.fullName) || user.displayName || '';
+
+    // Email and password are not needed with Google
+    ['signupEmail', 'signupPassword', 'signupConfirmPassword'].forEach(function(id) {
+      var el = document.getElementById(id);
+      var group = el && el.closest('.form-group');
+      if (group) group.classList.add('hidden');
+    });
+    ['googleSignupBtn', 'googleDivider'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    });
+    var note = document.getElementById('googleNote');
+    if (note) {
+      note.textContent = 'Signed in with Google as ' + (user.email || 'your Google account') + '. Finish setting up your account.';
+      note.classList.remove('hidden');
+    }
+
+    // Role already chosen before the Google window? Skip straight to the details.
+    this._goToStep(savedRole ? 2 : 1);
+    try { sessionStorage.removeItem('lc_signup_role'); } catch(e) {}
   },
 
   _updateStrength: function(password) {
@@ -204,6 +297,12 @@ var SignupModule = {
     var btn = document.getElementById('step1Next');
     if (!btn) return;
     btn.addEventListener('click', function() {
+      if (self.googleUser) {
+        var r = document.querySelector('input[name="role"]:checked');
+        self._applyRole(r ? r.value : 'student');
+        self._goToStep(2);
+        return;
+      }
       var email   = (document.getElementById('signupEmail') || {}).value || '';
       var pw      = (document.getElementById('signupPassword') || {}).value || '';
       var confirm = (document.getElementById('signupConfirmPassword') || {}).value || '';
@@ -249,8 +348,18 @@ var SignupModule = {
         return;
       }
       if (ne) ne.classList.add('hidden');
+
+      // Students must give a matric number so lecturers can take proper attendance
+      var matric = ((document.getElementById('signupStudentId') || {}).value || '').trim().toUpperCase();
+      var me = document.getElementById('studentIdError');
+      if (self.data.role === 'student' && matric.length < 3) {
+        if (me) { me.textContent = 'Matric number is required.'; me.classList.remove('hidden'); }
+        return;
+      }
+      if (me) me.classList.add('hidden');
+
       self.data.fullName  = name;
-      self.data.studentId = ((document.getElementById('signupStudentId') || {}).value || '').trim();
+      self.data.studentId = (self.data.role === 'student') ? matric : '';
       self.data.staffId   = ((document.getElementById('signupStaffId')   || {}).value || '').trim();
       self._goToStep(3);
       self._setupUniversitySelects();
@@ -305,18 +414,23 @@ var SignupModule = {
     if (errBox) errBox.classList.add('hidden');
 
     try {
-      // Create Firebase Auth account
-      var cred = await auth.createUserWithEmailAndPassword(
-        this.data.email, this.data.password
-      );
-
-      // Set display name
-      await cred.user.updateProfile({ displayName: this.data.fullName });
+      var uid, email;
+      if (this.googleUser) {
+        uid   = this.googleUser.uid;
+        email = this.googleUser.email || this.data.email;
+        try { await this.googleUser.updateProfile({ displayName: this.data.fullName }); } catch(e) {}
+      } else {
+        // Create Firebase Auth account
+        var cred = await auth.createUserWithEmailAndPassword(this.data.email, this.data.password);
+        await cred.user.updateProfile({ displayName: this.data.fullName });
+        uid   = cred.user.uid;
+        email = this.data.email;
+      }
 
       // Build profile object
       var profile = {
-        uid:        cred.user.uid,
-        email:      this.data.email,
+        uid:        uid,
+        email:      email,
         fullName:   this.data.fullName,
         role:       this.data.role,
         studentId:  this.data.studentId,
@@ -325,7 +439,8 @@ var SignupModule = {
         faculty:    this.data.faculty,
         department: this.data.department,
         createdAt:  serverTimestamp(),
-        provider:   'email',
+        provider:   this.googleUser ? 'google' : 'email',
+        photoURL:   this.googleUser ? (this.googleUser.photoURL || '') : '',
         preferences: {
           darkMode: false, screenAwake: true,
           notifications: true, audioQuality: 'high',
@@ -333,11 +448,18 @@ var SignupModule = {
         }
       };
 
+      // Keep an existing Google profile's settings and join date
+      if (this.googleUser && this._existingProfile) {
+        delete profile.preferences;
+        delete profile.createdAt;
+      }
+
       // Save to Firestore
-      await db.collection(Collections.USERS).doc(cred.user.uid).set(profile);
+      await db.collection(Collections.USERS).doc(uid).set(profile, { merge: !!this.googleUser });
 
       // Save to sessionStorage for immediate use
-      sessionStorage.setItem('lc_demo_user', JSON.stringify(profile));
+      var fresh = await db.collection(Collections.USERS).doc(uid).get();
+      sessionStorage.setItem('lc_demo_user', JSON.stringify(fresh.exists ? fresh.data() : profile));
 
       Toast.success('Account created! Welcome to LectureCast 🎉');
       setTimeout(function() {
@@ -424,6 +546,24 @@ document.addEventListener('DOMContentLoaded', function() {
   if (googleBtn) {
     googleBtn.addEventListener('click', function() {
       AuthModule.handleGoogleLogin();
+    });
+  }
+  // Google sign up
+  var googleSignupBtn = document.getElementById('googleSignupBtn');
+  if (googleSignupBtn) {
+    googleSignupBtn.addEventListener('click', function() {
+      AuthModule.handleGoogleSignup();
+    });
+  }
+  // Finish a Google sign-in that had to use the full-page redirect
+  if (googleBtn || googleSignupBtn) {
+    auth.getRedirectResult().then(function(result) {
+      if (result && result.user) {
+        AuthModule._afterGoogle(result.user, googleSignupBtn ? 'signup' : 'login');
+      }
+    }).catch(function(err) {
+      console.error('[Google] redirect sign-in failed:', err.code, err.message);
+      Toast.error(friendlyError(err.code));
     });
   }
 });
