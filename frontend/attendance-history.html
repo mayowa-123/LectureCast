@@ -44,7 +44,7 @@
         <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
         <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
       </svg>
-      May 1 – May 31, 2025
+      <span id="dateRangeLabel">All time</span>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="6 9 12 15 18 9"/>
       </svg>
@@ -59,7 +59,7 @@
             <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
           </svg>
         </div>
-        <div class="attendance-stat-value" id="statTotalClasses">28</div>
+        <div class="attendance-stat-value" id="statTotalClasses">0</div>
         <div class="attendance-stat-label">Total Classes Attended</div>
       </div>
       <div class="attendance-stat">
@@ -68,7 +68,7 @@
             <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
           </svg>
         </div>
-        <div class="attendance-stat-value" id="statTotalHours">42.5</div>
+        <div class="attendance-stat-value" id="statTotalHours">0.0</div>
         <div class="attendance-stat-label">Total Hours Listened</div>
       </div>
       <div class="attendance-stat">
@@ -78,12 +78,12 @@
             <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
           </svg>
         </div>
-        <div class="attendance-stat-value" id="statThisMonth">18</div>
+        <div class="attendance-stat-value" id="statThisMonth">0</div>
         <div class="attendance-stat-label">This Month (May)</div>
       </div>
       <div class="attendance-stat">
         <div class="attendance-stat-icon streak-icon">🔥</div>
-        <div class="attendance-stat-value streak-value" id="statStreak">7</div>
+        <div class="attendance-stat-value streak-value" id="statStreak">0</div>
         <div class="attendance-stat-label">Days in a Row<br><span style="color:var(--warning); font-size:0.6875rem">Keep it up! 🔥</span></div>
       </div>
     </div>
@@ -92,100 +92,7 @@
     <p class="h4 mb-12">Attendance History</p>
 
     <div class="flex flex-col gap-12" id="historyList">
-
-      <div class="attendance-item">
-        <div class="attendance-item-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
-            <line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-          </svg>
-        </div>
-        <div class="attendance-item-body">
-          <div class="attendance-item-code">CSIT302</div>
-          <div class="attendance-item-name">Database Systems</div>
-          <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:4px">Dr. Ahmad Farhan · University of Techville · Faculty of Computing · Dept. of CSIT</div>
-          <div class="attendance-item-meta">
-            <div class="attendance-meta-line">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              May 31, 2025 (Sat)
-            </div>
-            <div class="attendance-meta-line">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-              10:15 AM – 11:00 AM · 45 minutes
-            </div>
-            <div class="attendance-meta-line">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-              R-204
-            </div>
-          </div>
-        </div>
-        <div class="attendance-item-action">
-          <button class="btn btn-primary btn-sm">View Details</button>
-        </div>
-      </div>
-
-      <div class="attendance-item">
-        <div class="attendance-item-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
-            <line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-          </svg>
-        </div>
-        <div class="attendance-item-body">
-          <div class="attendance-item-code">MATH201</div>
-          <div class="attendance-item-name">Linear Algebra</div>
-          <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:4px">Dr. Sarah Qureshi · University of Techville · Faculty of Computing · Dept. of Mathematics</div>
-          <div class="attendance-item-meta">
-            <div class="attendance-meta-line">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              May 30, 2025 (Fri)
-            </div>
-            <div class="attendance-meta-line">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-              2:00 PM – 3:00 PM · 60 minutes
-            </div>
-            <div class="attendance-meta-line">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-              R-301
-            </div>
-          </div>
-        </div>
-        <div class="attendance-item-action">
-          <button class="btn btn-primary btn-sm">View Details</button>
-        </div>
-      </div>
-
-      <div class="attendance-item">
-        <div class="attendance-item-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
-            <line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-          </svg>
-        </div>
-        <div class="attendance-item-body">
-          <div class="attendance-item-code">ENG101</div>
-          <div class="attendance-item-name">Academic English</div>
-          <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:4px">Dr. Bilal Khan · University of Techville · Faculty of Social Sciences · Dept. of English</div>
-          <div class="attendance-item-meta">
-            <div class="attendance-meta-line">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              May 29, 2025 (Thu)
-            </div>
-            <div class="attendance-meta-line">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-              11:00 AM – 11:45 AM · 45 minutes
-            </div>
-            <div class="attendance-meta-line">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-              L-102
-            </div>
-          </div>
-        </div>
-        <div class="attendance-item-action">
-          <button class="btn btn-primary btn-sm">View Details</button>
-        </div>
-      </div>
-
+      <div class="empty-state"><p>Loading...</p></div>
     </div>
 
   </main>
