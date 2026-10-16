@@ -23,253 +23,39 @@
   <!-- ── App Bar ──────────────────────────────────────────── -->
   <header class="app-bar">
     <h1 class="app-bar-title">Schedule</h1>
-    <div class="app-bar-actions">
-      <button class="app-bar-btn" id="addScheduleBtn" aria-label="Add lecture" style="background:var(--primary); color:#fff; border-radius:var(--radius)">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-        </svg>
-      </button>
-    </div>
+    <a href="lecturer-rooms.html" class="btn btn-secondary btn-sm hidden" id="editSchedulesLink">Edit times</a>
   </header>
 
   <main class="page-content">
 
     <!-- Week navigation -->
-    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px">
-      <button class="app-bar-btn" id="prevWeekBtn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="15 18 9 12 15 6"/>
-        </svg>
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px">
+      <button class="app-bar-btn" id="prevWeekBtn" aria-label="Previous week">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
       </button>
-      <button class="btn btn-secondary btn-sm" id="weekRangeBtn" style="border-radius:var(--radius-full); padding:6px 16px">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-        </svg>
-        <span id="weekLabel">May 12 – May 18, 2025</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="6 9 12 15 18 9"/>
-        </svg>
-      </button>
-      <button class="app-bar-btn" id="nextWeekBtn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="9 18 15 12 9 6"/>
-        </svg>
+      <button class="btn btn-secondary btn-sm" id="weekLabel" style="border-radius:var(--radius-full); padding:6px 16px"></button>
+      <button class="app-bar-btn" id="nextWeekBtn" aria-label="Next week">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
       </button>
     </div>
 
-    <!-- Week strip -->
-    <div class="week-strip" id="weekStrip">
-      <!-- Mon -->
-      <div class="week-day has-events" data-date="2025-05-12">
-        <span class="week-day-name">Mon</span>
-        <span class="week-day-num">12</span>
-        <span class="week-dot"></span>
-        <div class="schedule-classes-row">
-          <span class="schedule-class-chip">CS101</span>
-          <span class="schedule-class-chip">MA201</span>
-        </div>
-      </div>
-      <!-- Tue -->
-      <div class="week-day has-events" data-date="2025-05-13">
-        <span class="week-day-name">Tue</span>
-        <span class="week-day-num">13</span>
-        <span class="week-dot"></span>
-        <div class="schedule-classes-row">
-          <span class="schedule-class-chip">CS101</span>
-        </div>
-      </div>
-      <!-- Wed -->
-      <div class="week-day has-events" data-date="2025-05-14">
-        <span class="week-day-name">Wed</span>
-        <span class="week-day-num">14</span>
-        <span class="week-dot"></span>
-        <div class="schedule-classes-row">
-          <span class="schedule-class-chip">IT310</span>
-          <span class="schedule-class-chip">CS101</span>
-        </div>
-      </div>
-      <!-- Thu (today) -->
-      <div class="week-day today has-events" data-date="2025-05-15">
-        <span class="week-day-name">Thu</span>
-        <span class="week-day-num">15</span>
-        <span class="week-dot"></span>
-        <div class="schedule-classes-row">
-          <span class="schedule-class-chip">CS101</span>
-          <span class="schedule-class-chip">IT310</span>
-        </div>
-      </div>
-      <!-- Fri -->
-      <div class="week-day has-events" data-date="2025-05-16">
-        <span class="week-day-name">Fri</span>
-        <span class="week-day-num">16</span>
-        <span class="week-dot"></span>
-        <div class="schedule-classes-row">
-          <span class="schedule-class-chip">MA201</span>
-        </div>
-      </div>
-      <!-- Sat -->
-      <div class="week-day" data-date="2025-05-17">
-        <span class="week-day-name">Sat</span>
-        <span class="week-day-num">17</span>
-        <span class="week-dot"></span>
-      </div>
-      <!-- Sun -->
-      <div class="week-day" data-date="2025-05-18">
-        <span class="week-day-name">Sun</span>
-        <span class="week-day-num">18</span>
-        <span class="week-dot"></span>
-      </div>
+    <!-- Week strip (built by schedule.js) -->
+    <div class="week-strip" id="weekStrip"></div>
+
+    <!-- Selected day -->
+    <div class="section-header" style="margin-top:20px">
+      <h3 class="section-title" id="dayTitle">Classes</h3>
+      <span class="body-sm text-muted" id="dayDate"></span>
     </div>
 
-    <!-- ── Today's Lectures ──────────────────────────────── -->
-    <div class="section-header">
-      <h3 class="section-title">Today's Lectures</h3>
-      <span class="body-sm text-muted" id="todayDateLabel">Thursday, May 15</span>
-    </div>
-
-    <div class="flex flex-col gap-12 mb-24">
-
-      <!-- In-progress lecture -->
-      <div class="lecture-item">
-        <div class="lecture-item-time">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-          </svg>
-        </div>
-        <div class="lecture-item-body">
-          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-bottom:3px">
-            <span class="lecture-time-range">09:00 AM – 10:30 AM</span>
-            <span class="in-progress-badge">
-              <span class="dot dot-success" style="width:6px; height:6px"></span>
-              In Progress
-            </span>
-          </div>
-          <a href="broadcaster.html" class="lecture-course-link">CS101 – Introduction to Computer Science</a>
-          <div class="lecture-room-label">Room: LT-101</div>
-        </div>
-        <!-- Progress ring -->
-        <div class="lecture-elapsed">
-          <svg class="lecture-elapsed-circle" width="60" height="60" viewBox="0 0 60 60">
-            <circle cx="30" cy="30" r="26" fill="none" stroke="var(--border)" stroke-width="4"/>
-            <circle cx="30" cy="30" r="26" fill="none" stroke="var(--primary)" stroke-width="4"
-              stroke-dasharray="163.4" stroke-dashoffset="130" stroke-linecap="round"/>
-          </svg>
-          <div class="lecture-elapsed-text">00:18:45<br>elapsed</div>
-        </div>
-      </div>
-
-      <!-- Upcoming lecture today -->
-      <div class="lecture-item">
-        <div class="lecture-item-time">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-          </svg>
-        </div>
-        <div class="lecture-item-body">
-          <div class="lecture-time-range" style="margin-bottom:3px">01:00 PM – 02:30 PM</div>
-          <a href="#" class="lecture-course-link">IT310 – Web Development</a>
-          <div class="lecture-room-label">Room: LT-203</div>
-        </div>
-        <div style="text-align:right; flex-shrink:0">
-          <div class="starts-in-label">Starts in</div>
-          <div class="starts-in-time" id="startsInTimer">02:41:15</div>
-        </div>
-      </div>
-
-    </div>
-
-    <!-- ── Upcoming Lectures ──────────────────────────────── -->
-    <div class="section-header">
-      <h3 class="section-title">Upcoming Lectures</h3>
-      <a href="#" class="text-primary body-sm font-semibold">View All ›</a>
-    </div>
-
-    <div class="flex flex-col gap-12" id="upcomingList">
-
-      <div class="lecture-item">
-        <div class="lecture-item-time">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>
-          </svg>
-        </div>
-        <div class="lecture-item-body">
-          <div style="font-size:0.8125rem; color:var(--text-muted); margin-bottom:2px">May 16, 2025 (Fri) · 10:00 AM – 11:30 AM · 1h 30m</div>
-          <div style="font-weight:600">MA201 – Discrete Mathematics</div>
-          <div class="lecture-room-label">Room: LT-102</div>
-        </div>
-        <div style="display:flex; flex-direction:column; gap:6px; flex-shrink:0">
-          <button class="btn btn-secondary btn-sm">Edit</button>
-          <button class="btn btn-outline-danger btn-sm">Cancel</button>
-        </div>
-      </div>
-
-      <div class="lecture-item">
-        <div class="lecture-item-time">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>
-          </svg>
-        </div>
-        <div class="lecture-item-body">
-          <div style="font-size:0.8125rem; color:var(--text-muted); margin-bottom:2px">May 19, 2025 (Mon) · 09:00 AM – 10:30 AM · 1h 30m</div>
-          <div style="font-weight:600">CS101 – Introduction to Computer Science</div>
-          <div class="lecture-room-label">Room: LT-101</div>
-        </div>
-        <div style="display:flex; flex-direction:column; gap:6px; flex-shrink:0">
-          <button class="btn btn-secondary btn-sm">Edit</button>
-          <button class="btn btn-outline-danger btn-sm">Cancel</button>
-        </div>
-      </div>
-
-      <div class="lecture-item">
-        <div class="lecture-item-time">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>
-          </svg>
-        </div>
-        <div class="lecture-item-body">
-          <div style="font-size:0.8125rem; color:var(--text-muted); margin-bottom:2px">May 22, 2025 (Thu) · 09:00 AM – 10:30 AM · 1h 30m</div>
-          <div style="font-weight:600">CS101 – Introduction to Computer Science</div>
-          <div class="lecture-room-label">Room: LT-101</div>
-        </div>
-        <div style="display:flex; flex-direction:column; gap:6px; flex-shrink:0">
-          <button class="btn btn-primary btn-sm">Start Now</button>
-          <button class="btn btn-outline-danger btn-sm">Cancel</button>
-        </div>
-      </div>
-
+    <div class="flex flex-col gap-12 mb-24" id="dayList">
+      <div class="empty-state"><p>Loading...</p></div>
     </div>
 
   </main>
 
-  <!-- ── Bottom Nav ────────────────────────────────────────── -->
-  <nav class="bottom-nav">
-    <a href="lecturer-dashboard.html" class="nav-item" data-page="dashboard">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
-        <rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
-      </svg>
-      Dashboard
-    </a>
-    <a href="lecturer-rooms.html" class="nav-item" data-page="rooms">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
-      </svg>
-      Rooms
-    </a>
-    <a href="schedule.html" class="nav-item active" data-page="schedule">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-        <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-      </svg>
-      Schedule
-    </a>
-    <a href="analytics.html" class="nav-item" data-page="analytics">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
-      </svg>
-      Analytics
-    </a>
-  </nav>
+  <!-- ── Bottom Nav (built by app.js from the user's role) ── -->
+  <nav class="bottom-nav"></nav>
 
 </div>
 
