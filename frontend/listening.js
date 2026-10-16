@@ -14,6 +14,12 @@ var rtdbTimestamp   = window.LectureCastFirebase.rtdbTimestamp;
 var _currentUser = null;
 try { var _raw = sessionStorage.getItem('lc_demo_user'); if (_raw) _currentUser = JSON.parse(_raw); } catch(e) {}
 
+function lcEscape(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
 var ListeningScreen = {
   roomId:    null,
   roomData:  null,
@@ -64,6 +70,20 @@ var ListeningScreen = {
     // Check if current user is the lecturer
     this._isLecturer = (this.roomData.lecturerId === uid);
     console.log('[Listening] Is lecturer:', this._isLecturer);
+
+    // Geofence is enforced HERE so every way into a class (room code, class list, direct link) is covered.
+    this._geo = { verified: false, distanceKm: null };
+    var hasClassLocation = typeof this.roomData.roomLat === 'number' && typeof this.roomData.roomLng === 'number';
+    if (!this._isLecturer && hasClassLocation) {
+      Toast.info('Checking your location...');
+      var prox = await LocationService.checkProximity(this.roomData.roomLat, this.roomData.roomLng, LocationService.GEOFENCE_KM);
+      if (!prox.allowed) {
+        Toast.error(prox.message || 'You must be at the class location to join.');
+        setTimeout(function() { window.location.href = 'student-dashboard.html'; }, 2500);
+        return;
+      }
+      this._geo = { verified: true, distanceKm: prox.distance };
+    }
 
     this._updateUI();
     this._listenStudentCount();
@@ -213,14 +233,34 @@ var ListeningScreen = {
 
       if (!attendSnap.empty && attendSnap.docs[0].data().leftAt === null) {
         this._attendanceId = attendSnap.docs[0].id;
+        var prevJoined = attendSnap.docs[0].data().joinedAt;
+        this._joinedAtMs = (prevJoined && prevJoined.toMillis) ? prevJoined.toMillis() : Date.now();
         return;
       }
 
+      var r = this.roomData || {};
+      var me = (typeof _currentUser !== 'undefined' && _currentUser) || {};
+      var geo = this._geo || { verified: false, distanceKm: null };
+      this._joinedAtMs = Date.now();
+
       var docRef = await db.collection(Collections.ATTENDANCE).add({
-        studentId: uid,
-        roomId:    this.roomId,
-        joinedAt:  serverTimestamp(),
-        leftAt:    null,
+        studentId:        uid,
+        roomId:           this.roomId,
+        joinedAt:         serverTimestamp(),
+        leftAt:           null,
+        // Copied from the room so history stays readable even if the room changes later
+        courseCode:       r.courseCode   || '',
+        courseTitle:      r.courseTitle  || '',
+        lecturerName:     r.lecturerName || '',
+        university:       r.university   || '',
+        faculty:          r.faculty      || '',
+        department:       r.department   || '',
+        // Proof of presence
+        locationVerified: !!geo.verified,
+        distanceKm:       (typeof geo.distanceKm === 'number') ? Math.round(geo.distanceKm * 1000) / 1000 : null,
+        // Who attended (copied now so lecturers' lists stay correct)
+        studentName:      me.fullName  || '',
+        matricNumber:     me.studentId || '',
       });
 
       this._attendanceId = docRef.id;
@@ -235,7 +275,10 @@ var ListeningScreen = {
     try {
       await db.collection(Collections.ATTENDANCE)
         .doc(this._attendanceId)
-        .update({ leftAt: serverTimestamp() });
+        .update({
+          leftAt: serverTimestamp(),
+          durationSeconds: this._joinedAtMs ? Math.max(0, Math.round((Date.now() - this._joinedAtMs) / 1000)) : 0
+        });
     } catch(e) {
       console.warn('[Attendance] Leave recording failed:', e);
     }
@@ -282,22 +325,22 @@ var ListeningScreen = {
     var studentPromises = attendanceRecords.map(async function(record) {
       try {
         var studentSnap = await db.collection(Collections.USERS).doc(record.studentId).get();
-        var studentData = studentSnap.exists ? studentSnap.data() : { fullName: 'Unknown', studentId: record.studentId };
+        var studentData = studentSnap.exists ? studentSnap.data() : {};
         
         var joinedTime = record.joinedAt && record.joinedAt.toDate ? record.joinedAt.toDate() : new Date();
         var joinedStr = joinedTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 
         return {
-          name: studentData.fullName || 'Unknown',
-          studentId: studentData.studentId || record.studentId,
+          name: record.studentName || studentData.fullName || 'Unknown student',
+          studentId: record.matricNumber || studentData.studentId || '',
           uid: record.studentId,
           joinedAt: joinedStr
         };
       } catch(err) {
         console.warn('[Attendance] Error loading student:', err);
         return {
-          name: 'Unknown',
-          studentId: record.studentId,
+          name: record.studentName || 'Unknown student',
+          studentId: record.matricNumber || '',
           uid: record.studentId,
           joinedAt: 'N/A'
         };
@@ -316,8 +359,8 @@ var ListeningScreen = {
           align-items: center;
         ">
           <div>
-            <div style="font-weight: 600; font-size: 14px;">${student.name}</div>
-            <div style="font-size: 12px; color: var(--text-muted);">ID: ${student.studentId}</div>
+            <div style="font-weight: 600; font-size: 14px;">${lcEscape(student.name)}</div>
+            <div style="font-size: 12px; color: var(--text-muted);">${student.studentId ? 'Matric: ' + lcEscape(student.studentId) : 'No matric number'}</div>
           </div>
           <div style="font-size: 12px; color: var(--text-muted); text-align: right;">
             <div>Joined</div>
