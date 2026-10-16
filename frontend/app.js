@@ -369,6 +369,7 @@ var AppShell = {
     rooms:     '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
     schedule:  '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
     analytics: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+    attendance:'<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M9 14l2 2 4-4"/>',
     profile:   '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'
   },
 
@@ -383,7 +384,7 @@ var AppShell = {
     lecturer: [
       ['lecturer-dashboard.html',  'home',      'Home'],
       ['lecturer-rooms.html',      'rooms',     'Rooms'],
-      ['schedule.html',            'schedule',  'Schedule'],
+      ['lecturer-attendance.html', 'attendance','Attendance'],
       ['analytics.html',           'analytics', 'Analytics'],
       ['profile.html',             'profile',   'Profile']
     ]
@@ -426,3 +427,59 @@ var AppShell = {
 };
 window.AppShell = AppShell;
 document.addEventListener('DOMContentLoaded', function() { AppShell.apply(); });
+
+
+/* ── Weekly class schedule helpers ──
+   A room can have:  schedule: { days: [1,3], start: '09:00', end: '10:30', venue: 'LT-101' }
+   (days use JavaScript numbering: 0 = Sunday ... 6 = Saturday) */
+var ScheduleUtil = {
+  DAY_SHORT: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  DAY_FULL:  ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+
+  hasSchedule: function(room) {
+    var s = room && room.schedule;
+    return !!(s && Array.isArray(s.days) && s.days.length && s.start && s.end);
+  },
+
+  fmtTime: function(hhmm) {
+    var p = String(hhmm || '').split(':');
+    var h = parseInt(p[0], 10);
+    if (isNaN(h)) return '';
+    return (h % 12 || 12) + ':' + (p[1] || '00') + ' ' + (h >= 12 ? 'PM' : 'AM');
+  },
+
+  range: function(s) { return this.fmtTime(s.start) + ' – ' + this.fmtTime(s.end); },
+
+  _at: function(day, hhmm) {
+    var p = hhmm.split(':');
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate(), parseInt(p[0], 10), parseInt(p[1], 10), 0, 0);
+  },
+  startOn: function(s, day) { return this._at(day, s.start); },
+  endOn:   function(s, day) { return this._at(day, s.end); },
+
+  /** The next class (today if it has not finished yet), looking up to a week ahead. */
+  nextOccurrence: function(s, from) {
+    from = from || new Date();
+    for (var i = 0; i < 8; i++) {
+      var day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
+      if (s.days.indexOf(day.getDay()) === -1) continue;
+      var end = this.endOn(s, day);
+      if (end > from) return { start: this.startOn(s, day), end: end, daysAway: i };
+    }
+    return null;
+  },
+
+  dayLabel: function(daysAway, date) {
+    if (daysAway === 0) return 'Today';
+    if (daysAway === 1) return 'Tomorrow';
+    return this.DAY_SHORT[date.getDay()];
+  },
+
+  /** "Mon, Wed · 9:00 AM – 10:30 AM · LT-101" */
+  summary: function(s) {
+    var order = [1, 2, 3, 4, 5, 6, 0];
+    var days = order.filter(function(d) { return s.days.indexOf(d) !== -1; }).map(function(d) { return ScheduleUtil.DAY_SHORT[d]; });
+    return days.join(', ') + ' · ' + this.range(s) + (s.venue ? ' · ' + s.venue : '');
+  }
+};
+window.ScheduleUtil = ScheduleUtil;
