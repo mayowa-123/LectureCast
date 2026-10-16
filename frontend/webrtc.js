@@ -1,5 +1,5 @@
 /* ============================================================
-   LectureCast — webrtc.js (FIXED - AUDIO GUARANTEED)
+   LectureCast — webrtc.js (peer-to-peer engine, kept as a fallback; see audio-engine.js)
    WebRTC audio: FORCES tracks to be sent and received
    ============================================================ */
 
@@ -19,7 +19,7 @@ const ICE_SERVERS = {
 };
 
 // ── BROADCASTER ───────────────────────────────────────────
-const Broadcaster = {
+const MeshBroadcaster = {
   roomId:       null,
   localStream:  null,
   peers:        {},
@@ -199,6 +199,34 @@ const Broadcaster = {
     }
   },
 
+  /**
+   * Connection quality of every student, measured from the lecturer's side.
+   * Returns { [uid]: { state, rttMs, lossPct, jitterMs } }
+   */
+  async getConnectionReport() {
+    const report = {};
+    await Promise.all(Object.keys(this.peers).map(async (uid) => {
+      const pc = this.peers[uid];
+      const entry = { state: pc.connectionState, rttMs: null, lossPct: null, jitterMs: null };
+      try {
+        const stats = await pc.getStats();
+        stats.forEach((s) => {
+          if (s.type === 'remote-inbound-rtp' && (s.kind === 'audio' || s.mediaType === 'audio')) {
+            if (typeof s.roundTripTime === 'number') entry.rttMs = Math.round(s.roundTripTime * 1000);
+            if (typeof s.fractionLost === 'number')  entry.lossPct = Math.round(s.fractionLost * 1000) / 10;
+            if (typeof s.jitter === 'number')        entry.jitterMs = Math.round(s.jitter * 1000);
+          }
+          if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' &&
+              entry.rttMs === null && typeof s.currentRoundTripTime === 'number') {
+            entry.rttMs = Math.round(s.currentRoundTripTime * 1000);
+          }
+        });
+      } catch (e) { /* stats unavailable; state alone is still shown */ }
+      report[uid] = entry;
+    }));
+    return report;
+  },
+
   _removePeer(uid) {
     const pc = this.peers[uid];
     if (pc) {
@@ -241,7 +269,7 @@ const Broadcaster = {
 };
 
 // ── LISTENER ──────────────────────────────────────────────
-const Listener = {
+const MeshListener = {
   roomId: null,
   pc: null,
   remoteAudio: null,
@@ -510,6 +538,6 @@ const AudioAnalyser = {
   },
 };
 
-window.Broadcaster = Broadcaster;
-window.Listener = Listener;
+window.MeshBroadcaster = MeshBroadcaster;
+window.MeshListener = MeshListener;
 window.AudioAnalyser = AudioAnalyser;
