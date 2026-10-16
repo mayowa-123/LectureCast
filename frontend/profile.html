@@ -39,6 +39,7 @@
         <div>
           <div class="profile-name" id="profileName">Loading...</div>
           <div class="profile-email" id="profileEmail"></div>
+          <div class="profile-email" id="profileMatric" style="display:none"></div>
           <div class="profile-meta">
             <span style="display:flex; align-items:center; gap:4px; font-size:0.75rem; color:var(--text-muted)">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></rect></svg>
@@ -266,6 +267,10 @@
       <div class="form-group">
         <label class="form-label" for="editFullName">Full Name</label>
         <input type="text" id="editFullName" class="form-input" maxlength="60" placeholder="Your full name">
+      </div>
+      <div class="form-group" id="editMatricGroup" style="display:none">
+        <label class="form-label" for="editMatric">Matric Number</label>
+        <input type="text" id="editMatric" class="form-input" maxlength="30" autocapitalize="characters" placeholder="e.g. 20/52HA012">
       </div>
       <div class="flex gap-12">
         <button class="btn btn-secondary flex-1" id="cancelEditBtn">Cancel</button>
