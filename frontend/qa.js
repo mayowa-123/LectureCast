@@ -12,6 +12,22 @@ var rtdbTimestamp = window.LectureCastFirebase.rtdbTimestamp;
 var _currentUser = null;
 try { var _raw = sessionStorage.getItem('lc_demo_user'); if (_raw) _currentUser = JSON.parse(_raw); } catch(e) {}
 
+function qaEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function qaAgo(ts) {
+  if (!ts) return '';
+  var m = Math.floor((Date.now() - ts) / 60000);
+  if (m < 1)  return 'just now';
+  if (m < 60) return m + 'm ago';
+  var h = Math.floor(m / 60);
+  if (h < 24) return h + 'h ago';
+  return Math.floor(h / 24) + 'd ago';
+}
+
 var QAScreen = {
   roomId:    null,
   roomData:  null,
@@ -45,6 +61,7 @@ var QAScreen = {
     this._updateHeader();
     this._listenQuestions();
     this._bindUI();
+    this._timer = setInterval(function() { if (QAScreen.questions.length) QAScreen._render(); }, 60000);
   },
 
   _updateHeader: function() {
@@ -117,18 +134,18 @@ var QAScreen = {
     var colors = ['#3b82f6','#8b5cf6','#f97316','#ef4444','#22c55e','#06b6d4','#f59e0b','#ec4899'];
     var color  = colors[Math.abs((q.studentName||'').charCodeAt(0)||0) % colors.length];
     var init   = (q.studentName||'ST').split(' ').map(function(w){return w[0]||'';}).slice(0,2).join('').toUpperCase();
-    var ago    = q.timestamp ? Math.round((Date.now()-q.timestamp)/60000)+'m ago' : '';
+    var ago    = qaAgo(q.timestamp);
     var lecInit = (this.roomData && this.roomData.lecturerName || 'LC').split(' ').map(function(w){return w[0]||'';}).slice(0,2).join('').toUpperCase();
 
-    return '<div class="question-card" id="qc_' + q.id + '">' +
+    return '<div class="question-card" id="qc_' + qaEsc(q.id) + '">' +
       '<div class="question-header">' +
-        '<div class="avatar" style="background:' + color + '">' + init + '</div>' +
-        '<div><div class="question-name">' + (isOwn ? 'You' : (q.studentName||'Student')) + '</div></div>' +
+        '<div class="avatar" style="background:' + color + '">' + qaEsc(init) + '</div>' +
+        '<div><div class="question-name">' + qaEsc(isOwn ? 'You' : (q.studentName||'Student')) + '</div></div>' +
         '<span class="question-time">' + ago + '</span>' +
       '</div>' +
-      '<p class="question-text">' + (q.text||'') + '</p>' +
+      '<p class="question-text">' + qaEsc(q.text||'') + '</p>' +
       '<div class="question-footer">' +
-        '<button class="like-btn ' + (liked?'liked':'') + '" data-qid="' + q.id + '">' +
+        '<button class="like-btn ' + (liked?'liked':'') + '" data-qid="' + qaEsc(q.id) + '">' +
           '<svg width="14" height="14" viewBox="0 0 24 24" fill="' + (liked?'currentColor':'none') + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>' +
           'Like <span>' + (q.likes||0) + '</span></button>' +
         (q.answered ? '<span class="badge badge-success" style="margin-left:auto"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Answered</span>' : '') +
@@ -136,10 +153,10 @@ var QAScreen = {
       (q.answered && q.lecturerAnswer ?
         '<div class="lecturer-response">' +
           '<div class="lecturer-response-header">' +
-            '<span class="lecturer-response-label"><div class="avatar" style="background:var(--primary);width:24px;height:24px;font-size:0.625rem">' + lecInit + '</div>Lecturer Response</span>' +
+            '<span class="lecturer-response-label"><div class="avatar" style="background:var(--primary);width:24px;height:24px;font-size:0.625rem">' + qaEsc(lecInit) + '</div>Lecturer Response</span>' +
           '</div>' +
-          '<p class="lecturer-response-text">' + q.lecturerAnswer + '</p>' +
-          '<p class="lecturer-response-time">' + (q.answeredAt ? Math.round((Date.now()-q.answeredAt)/60000)+'m ago' : '') + '</p>' +
+          '<p class="lecturer-response-text">' + qaEsc(q.lecturerAnswer) + '</p>' +
+          '<p class="lecturer-response-time">' + qaAgo(q.answeredAt) + '</p>' +
         '</div>' : '') +
     '</div>';
   },
@@ -148,6 +165,7 @@ var QAScreen = {
     var input = document.getElementById('questionInput');
     var text  = input ? input.value.trim() : '';
     if (!text) { Toast.error('Please type a question first.'); return; }
+    if (text.length > 500) { Toast.error('Please keep your question under 500 characters.'); return; }
 
     var uid  = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     var name = _currentUser ? _currentUser.fullName : 'Student';
@@ -198,14 +216,19 @@ var QAScreen = {
   toggleLike: async function(qId) {
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     if (!uid) return;
-    var ref  = rtdb.ref(RTPaths.roomQuestions(this.roomId) + '/' + qId);
-    var snap = await ref.get();
-    var q    = snap.val();
-    if (!q) return;
-    var liked = q.likedBy && q.likedBy[uid];
-    var update = { likes: (q.likes||0) + (liked ? -1 : 1) };
-    update['likedBy/' + uid] = !liked;
-    await ref.update(update);
+    if (navigator.onLine === false) { Toast.info('You are offline. Likes need a connection.'); return; }
+    var ref = rtdb.ref(RTPaths.roomQuestions(this.roomId) + '/' + qId);
+    try {
+      await ref.transaction(function(cur) {
+        if (!cur) return cur;
+        cur.likedBy = cur.likedBy || {};
+        if (cur.likedBy[uid]) { delete cur.likedBy[uid]; cur.likes = Math.max(0, (cur.likes || 0) - 1); }
+        else { cur.likedBy[uid] = true; cur.likes = (cur.likes || 0) + 1; }
+        return cur;
+      });
+    } catch(e) {
+      Toast.error('Could not update your like. Try again.');
+    }
   },
 
   _bindUI: function() {
@@ -235,7 +258,7 @@ var QAScreen = {
     });
   },
 
-  destroy: function() { if (this._ref) this._ref.off(); },
+  destroy: function() { if (this._ref) this._ref.off(); if (this._timer) clearInterval(this._timer); },
 };
 
 document.addEventListener('DOMContentLoaded', function() { QAScreen.init(); });
