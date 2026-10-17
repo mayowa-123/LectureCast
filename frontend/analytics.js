@@ -1,6 +1,9 @@
 /* ============================================================
    LectureCast — analytics.js
-   Real Firestore analytics data + canvas charts
+   Lecturer analytics computed from real attendance records,
+   enrollments and rooms. No placeholder numbers.
+
+   A "class" below means one room on one calendar day.
    ============================================================ */
 
 var auth        = window.LectureCastFirebase.auth;
@@ -10,228 +13,270 @@ var Collections = window.LectureCastFirebase.Collections;
 var _currentUser = null;
 try { var _raw = sessionStorage.getItem('lc_demo_user'); if (_raw) _currentUser = JSON.parse(_raw); } catch(e) {}
 
+function anEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
 var AnalyticsScreen = {
-  period:  'daily',
-  records: [],
+  rooms: [],
+  _att: {},        // roomId -> attendance records
+  _enrolled: {},   // roomId -> [studentId]
+  _users: {},      // uid -> profile
 
   init: async function() {
-    await this._loadStats();
-    this._drawAttendanceChart();
-    this._drawDistributionChart();
-    this._bindUI();
-  },
-
-  _loadStats: async function() {
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
-    if (!uid) return;
-
-    try {
-      var snap = await db.collection(Collections.ANALYTICS)
-        .where('lecturerId', '==', uid)
-        .get();
-
-      this.records = snap.docs.map(function(d){ return d.data(); });
-
-      var total    = this.records.length;
-      var students = this.records.reduce(function(s,r){ return s+(r.peakStudents||0); }, 0);
-      var avg      = total ? Math.round(students / total) : 0;
-      var hours    = this.records.reduce(function(s,r){ return s+((r.durationSeconds||0)/3600); }, 0);
-
-      var s = function(id,v){ var e=document.getElementById(id); if(e) e.textContent=v; };
-      s('statTotalLectures',  total);
-      s('statTotalStudents',  students.toLocaleString());
-      s('statAvgStudents',    avg);
-      s('statBroadcastHours', hours.toFixed(1));
-
-      this._renderTopLectures();
-    } catch(e) {
-      console.warn('Analytics load failed:', e);
-    }
-  },
-
-  _renderTopLectures: function() {
-    var table = document.getElementById('topLecturesTable');
-    if (!table) return;
-
-    var sorted = this.records.slice().sort(function(a,b){
-      return (b.peakStudents||0) - (a.peakStudents||0);
-    }).slice(0, 5);
-
-    if (!sorted.length) {
-      table.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--text-muted)">No lectures yet. Start broadcasting to see analytics.</td></tr>';
+    var bars = document.getElementById('anBars');
+    if (!uid) {
+      bars.innerHTML = '<div class="empty-state"><p>Please sign in to see analytics.</p></div>';
       return;
     }
 
-    table.innerHTML = sorted.map(function(r) {
-      var dateStr = '';
-      if (r.date && r.date.toDate) {
-        dateStr = r.date.toDate().toLocaleDateString('en-US',{month:'short',day:'numeric'});
-      }
-      var total   = r.peakStudents || 0;
-      var rate    = total > 0 ? Math.min(100, Math.round((total / (total + 5)) * 100)) : 0;
-      return '<tr style="border-bottom:1px solid var(--border)">' +
-        '<td style="padding:10px 0"><div style="font-weight:600">' + (r.courseTitle||r.courseCode||'') + '</div></td>' +
-        '<td style="padding:10px 6px;color:var(--text-muted)">'  + (r.faculty||'') + '</td>' +
-        '<td style="padding:10px 6px;color:var(--text-muted);white-space:nowrap">' + dateStr + '</td>' +
-        '<td style="padding:10px 6px;text-align:right;font-weight:600;color:var(--primary)">' + total + '</td>' +
-        '<td style="padding:10px 0;text-align:right"><span class="badge badge-success">' + rate + '%</span></td>' +
-      '</tr>';
+    var self = this;
+    document.getElementById('anRoom').addEventListener('change', function() { self._refresh(); });
+    document.getElementById('anPeriod').addEventListener('change', function() { self._refresh(); });
+
+    try {
+      var snap = await db.collection(Collections.ROOMS).where('lecturerId', '==', uid).get();
+      this.rooms = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); })
+        .sort(function(a, b) { return (a.courseCode || '').localeCompare(b.courseCode || ''); });
+    } catch(e) {
+      console.error('[Analytics] rooms failed:', e);
+      bars.innerHTML = '<div class="empty-state"><p>Could not load your classes. Check your connection and try again.</p></div>';
+      return;
+    }
+
+    if (!this.rooms.length) {
+      document.getElementById('anRoom').innerHTML = '<option>No classes yet</option>';
+      bars.innerHTML = '<div class="empty-state"><p>No classes yet. Create a room and hold a class to see analytics.</p></div>';
+      document.getElementById('anDetail').innerHTML = '';
+      return;
+    }
+
+    document.getElementById('anRoom').innerHTML = '<option value="all">All classes</option>' +
+      this.rooms.map(function(r) {
+        return '<option value="' + anEsc(r.id) + '">' + anEsc((r.courseCode || 'Class') + (r.courseTitle ? ' · ' + r.courseTitle : '')) + '</option>';
+      }).join('');
+
+    this._refresh();
+  },
+
+  /* ---------- loading ---------- */
+
+  _loadRoom: async function(roomId) {
+    var self = this;
+    if (!this._att[roomId]) {
+      var a = await db.collection(Collections.ATTENDANCE).where('roomId', '==', roomId).get();
+      this._att[roomId] = a.docs.map(function(d) { return d.data(); });
+    }
+    if (!this._enrolled[roomId]) {
+      var e = await db.collection(Collections.ROOMS).doc(roomId).collection('enrollments').where('status', '==', 'active').get();
+      this._enrolled[roomId] = e.docs.map(function(d) { return d.id; });
+    }
+  },
+
+  _loadUsers: async function(uids) {
+    var self = this;
+    var need = uids.filter(function(u) { return u && !self._users[u]; });
+    await Promise.all(need.map(function(u) {
+      return db.collection(Collections.USERS).doc(u).get().then(function(s) {
+        self._users[u] = s.exists ? s.data() : {};
+      }).catch(function() { self._users[u] = {}; });
+    }));
+  },
+
+  /* ---------- helpers ---------- */
+
+  _toDate: function(ts) {
+    if (!ts) return null;
+    if (ts.toDate) return ts.toDate();
+    if (typeof ts === 'number') return new Date(ts);
+    return null;
+  },
+
+  _dayKey: function(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  },
+
+  _seconds: function(r) {
+    if (typeof r.durationSeconds === 'number' && r.durationSeconds > 0) return r.durationSeconds;
+    var j = this._toDate(r.joinedAt), l = this._toDate(r.leftAt);
+    return (j && l) ? Math.max(0, Math.round((l - j) / 1000)) : null;
+  },
+
+  _set: function(id, v) { var e = document.getElementById(id); if (e) e.textContent = v; },
+
+  /* ---------- compute + render ---------- */
+
+  _refresh: async function() {
+    var self = this;
+    var selected = document.getElementById('anRoom').value;
+    var period = document.getElementById('anPeriod').value;
+    var bars = document.getElementById('anBars');
+    bars.innerHTML = '<div class="empty-state"><p>Loading...</p></div>';
+
+    var rooms = selected === 'all' ? this.rooms : this.rooms.filter(function(r) { return r.id === selected; });
+
+    try {
+      await Promise.all(rooms.map(function(r) { return self._loadRoom(r.id); }));
+    } catch(e) {
+      console.error('[Analytics] load failed:', e);
+      bars.innerHTML = '<div class="empty-state"><p>Could not load attendance. Check your connection and try again.</p></div>';
+      return;
+    }
+
+    var cutoff = period === 'all' ? 0 : Date.now() - parseInt(period, 10) * 86400000;
+
+    // Build "classes" (room + day) with who came
+    var sessions = {};      // key -> { roomId, day, students: {uid: seconds|null} }
+    var records = [];
+    rooms.forEach(function(room) {
+      (self._att[room.id] || []).forEach(function(r) {
+        var j = self._toDate(r.joinedAt);
+        if (!j || j.getTime() < cutoff) return;
+        records.push(r);
+        var day = self._dayKey(j);
+        var key = room.id + '|' + day;
+        var s = sessions[key] || (sessions[key] = { roomId: room.id, day: day, students: {} });
+        var secs = self._seconds(r);
+        var prev = s.students[r.studentId];
+        s.students[r.studentId] = (secs === null && prev === undefined) ? null : ((prev || 0) + (secs || 0));
+      });
+    });
+
+    var list = Object.keys(sessions).map(function(k) { return sessions[k]; });
+    var enrolledCount = function(roomId) { return (self._enrolled[roomId] || []).length; };
+
+    // --- KPIs ---
+    var counts = list.map(function(s) { return Object.keys(s.students).length; });
+    var uniq = {};
+    records.forEach(function(r) { uniq[r.studentId] = true; });
+
+    var stays = [];
+    list.forEach(function(s) {
+      Object.keys(s.students).forEach(function(u) { if (s.students[u] !== null) stays.push(s.students[u]); });
+    });
+
+    var rates = list.filter(function(s) { return enrolledCount(s.roomId) > 0; }).map(function(s) {
+      return Math.min(1, Object.keys(s.students).length / enrolledCount(s.roomId));
+    });
+
+    var known = records.filter(function(r) { return r.locationVerified === true || r.locationVerified === false; });
+    var verified = known.filter(function(r) { return r.locationVerified === true; }).length;
+
+    var mean = function(a) { return a.length ? a.reduce(function(x, y) { return x + y; }, 0) / a.length : null; };
+
+    this._set('anSessions', list.length);
+    this._set('anReached',  Object.keys(uniq).length);
+    this._set('anAvg',      counts.length ? Math.round(mean(counts)) : '–');
+    this._set('anStay',     stays.length ? Math.max(1, Math.round(mean(stays) / 60)) + ' min' : '–');
+    this._set('anRate',     rates.length ? Math.round(mean(rates) * 100) + '%' : '–');
+    this._set('anVerified', known.length ? Math.round(verified / known.length * 100) + '%' : '–');
+
+    this._renderBars(list);
+    if (selected === 'all') this._renderClassTable(rooms, list, enrolledCount);
+    else await this._renderStudents(rooms[0], list);
+  },
+
+  _renderBars: function(list) {
+    var bars = document.getElementById('anBars');
+    if (!list.length) {
+      bars.innerHTML = '<div class="empty-state"><p>No attendance in this period yet.</p></div>';
+      return;
+    }
+
+    var byDay = {};
+    list.forEach(function(s) { byDay[s.day] = (byDay[s.day] || 0) + Object.keys(s.students).length; });
+    var days = Object.keys(byDay).sort().slice(-14);
+    var max = Math.max.apply(null, days.map(function(d) { return byDay[d]; })) || 1;
+
+    bars.innerHTML = '<div style="display:flex; align-items:flex-end; gap:8px; height:150px; overflow-x:auto; padding-top:8px">' +
+      days.map(function(d) {
+        var h = Math.max(4, Math.round(byDay[d] / max * 100));
+        var p = d.split('-');
+        var label = new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+        return '<div style="flex:1 0 34px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%">' +
+          '<div style="font-size:0.6875rem; font-weight:700; margin-bottom:2px">' + byDay[d] + '</div>' +
+          '<div style="width:100%; max-width:36px; height:' + h + '%; background:var(--primary); border-radius:6px 6px 0 0"></div>' +
+          '<div style="font-size:0.625rem; color:var(--text-muted); margin-top:4px; white-space:nowrap">' + anEsc(label) + '</div>' +
+        '</div>';
+      }).join('') + '</div>';
+  },
+
+  _renderClassTable: function(rooms, list, enrolledCount) {
+    document.getElementById('anDetailTitle').textContent = 'By Class';
+    var detail = document.getElementById('anDetail');
+
+    var rows = rooms.map(function(room) {
+      var mine = list.filter(function(s) { return s.roomId === room.id; });
+      var counts = mine.map(function(s) { return Object.keys(s.students).length; });
+      var uniq = {};
+      mine.forEach(function(s) { Object.keys(s.students).forEach(function(u) { uniq[u] = true; }); });
+      var enrolled = enrolledCount(room.id);
+      var avg = counts.length ? Math.round(counts.reduce(function(a, b) { return a + b; }, 0) / counts.length) : 0;
+      return { room: room, sessions: mine.length, avg: avg, unique: Object.keys(uniq).length, enrolled: enrolled };
+    }).filter(function(r) { return r.sessions > 0 || r.enrolled > 0; })
+      .sort(function(a, b) { return b.sessions - a.sessions; });
+
+    if (!rows.length) { detail.innerHTML = '<div class="empty-state"><p>No attendance in this period yet.</p></div>'; return; }
+
+    detail.innerHTML = rows.map(function(r) {
+      var rate = (r.enrolled > 0 && r.sessions > 0) ? Math.min(100, Math.round(r.avg / r.enrolled * 100)) + '%' : '–';
+      return '<div class="attendance-item"><div class="attendance-item-body">' +
+        '<div class="attendance-item-code">' + anEsc(r.room.courseCode || '') + '</div>' +
+        '<div class="attendance-item-name">' + anEsc(r.room.courseTitle || '') + '</div>' +
+        '<div class="text-muted" style="font-size:0.75rem">' + r.sessions + ' class' + (r.sessions === 1 ? '' : 'es') +
+          ' · avg ' + r.avg + ' students · ' + r.unique + ' unique · ' + r.enrolled + ' enrolled · rate ' + rate + '</div>' +
+      '</div></div>';
     }).join('');
   },
 
-  _drawAttendanceChart: function() {
-    var canvas = document.getElementById('attendanceChart');
-    if (!canvas) return;
-    var ctx = canvas.getContext('2d');
-    var dpr = window.devicePixelRatio || 1;
-    var W   = canvas.parentElement.offsetWidth  || 300;
-    var H   = canvas.parentElement.offsetHeight || 160;
+  _renderStudents: async function(room, list) {
+    document.getElementById('anDetailTitle').textContent = 'Attendance by Student (lowest first)';
+    var detail = document.getElementById('anDetail');
+    var total = list.length;
 
-    canvas.width  = W * dpr;
-    canvas.height = H * dpr;
-    ctx.scale(dpr, dpr);
+    if (!total) { detail.innerHTML = '<div class="empty-state"><p>No classes held in this period yet.</p></div>'; return; }
 
-    // Build data from real records — group by day
-    var dayMap = {};
-    this.records.forEach(function(r) {
-      if (!r.date || !r.date.toDate) return;
-      var day = r.date.toDate().toLocaleDateString('en-US',{month:'short',day:'numeric'});
-      dayMap[day] = (dayMap[day] || 0) + (r.peakStudents || 0);
+    // who attended how many classes
+    var perStudent = {};
+    list.forEach(function(s) {
+      Object.keys(s.students).forEach(function(u) { perStudent[u] = (perStudent[u] || 0) + 1; });
     });
+    var enrolled = this._enrolled[room.id] || [];
+    enrolled.forEach(function(u) { if (perStudent[u] === undefined) perStudent[u] = 0; });   // enrolled but never came
 
-    var dataPoints = Object.values(dayMap);
-    var dataLabels = Object.keys(dayMap);
-
-    // If no real data, show placeholder line
-    if (dataPoints.length < 2) {
-      dataPoints = [0, 10, 25, 40, 30, 55, 45, 70, 60, 80, 65, 90, 75, 100, 85];
-      dataLabels = dataPoints.map(function(_,i){ return 'Day '+(i+1); });
-      ctx.fillStyle = 'var(--text-muted)';
-      ctx.font      = '11px -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('No data yet — sample chart shown', W/2, H/2);
-    }
-
-    var pad  = { top:16, right:16, bottom:24, left:40 };
-    var pW   = W - pad.left - pad.right;
-    var pH   = H - pad.top  - pad.bottom;
-    var maxV = Math.max.apply(null, dataPoints) * 1.15 || 100;
-    var xStep = pW / Math.max(dataPoints.length - 1, 1);
-    var toY  = function(v){ return pad.top + pH - (v / maxV) * pH; };
-
-    // Grid lines
-    ctx.strokeStyle = '#e2e5e7';
-    ctx.lineWidth   = 0.5;
-    for (var i = 0; i <= 4; i++) {
-      var y = pad.top + (pH / 4) * i;
-      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + pW, y); ctx.stroke();
-      ctx.fillStyle = '#9ba1a6';
-      ctx.font      = '10px -apple-system, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(Math.round(maxV - (maxV / 4) * i), pad.left - 4, y + 4);
-    }
-
-    // Gradient fill
-    var grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + pH);
-    grad.addColorStop(0,   'rgba(10,126,164,0.3)');
-    grad.addColorStop(1,   'rgba(10,126,164,0)');
-
-    // Draw filled area
-    ctx.beginPath();
-    dataPoints.forEach(function(v, i) {
-      var x = pad.left + xStep * i;
-      var y = toY(v);
-      if (i === 0) ctx.moveTo(x, y);
-      else {
-        var px = pad.left + xStep * (i-1);
-        var py = toY(dataPoints[i-1]);
-        ctx.bezierCurveTo((px+x)/2, py, (px+x)/2, y, x, y);
-      }
+    // prefer the name/matric saved on attendance records, else look the student up
+    var fromRecords = {};
+    (this._att[room.id] || []).forEach(function(r) {
+      if (r.studentName || r.matricNumber) fromRecords[r.studentId] = { name: r.studentName, matric: r.matricNumber };
     });
-    ctx.lineTo(pad.left + xStep * (dataPoints.length-1), pad.top + pH);
-    ctx.lineTo(pad.left, pad.top + pH);
-    ctx.closePath();
-    ctx.fillStyle = grad;
-    ctx.fill();
+    var uids = Object.keys(perStudent);
+    await this._loadUsers(uids.filter(function(u) { return !(fromRecords[u] && fromRecords[u].name && fromRecords[u].matric); }));
 
-    // Draw line
-    ctx.beginPath();
-    dataPoints.forEach(function(v, i) {
-      var x = pad.left + xStep * i;
-      var y = toY(v);
-      if (i === 0) ctx.moveTo(x, y);
-      else {
-        var px = pad.left + xStep * (i-1);
-        var py = toY(dataPoints[i-1]);
-        ctx.bezierCurveTo((px+x)/2, py, (px+x)/2, y, x, y);
-      }
-    });
-    ctx.strokeStyle = '#0a7ea4';
-    ctx.lineWidth   = 2;
-    ctx.stroke();
-
-    // Dots
-    dataPoints.forEach(function(v, i) {
-      ctx.beginPath();
-      ctx.arc(pad.left + xStep * i, toY(v), 3, 0, Math.PI * 2);
-      ctx.fillStyle   = '#0a7ea4';
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth   = 1.5;
-      ctx.stroke();
-    });
-  },
-
-  _drawDistributionChart: function() {
-    var canvas = document.getElementById('distributionChart');
-    if (!canvas) return;
-    var size = 90;
-    var dpr  = window.devicePixelRatio || 1;
-    canvas.width = canvas.height = size * dpr;
-    var ctx  = canvas.getContext('2d');
-    ctx.scale(dpr, dpr);
-    var cx = size/2, cy = size/2, r = size/2 - 6;
-
-    // Build real distribution from records
-    var uniMap = {};
-    this.records.forEach(function(r) {
-      var u = r.university || 'Other';
-      uniMap[u] = (uniMap[u] || 0) + (r.peakStudents || 1);
-    });
-    var total  = Object.values(uniMap).reduce(function(s,v){ return s+v; }, 0) || 1;
-    var colors = ['#0a7ea4','#3b82f6','#60a5fa','#93c5fd','#bfdbfe'];
-    var start  = -Math.PI / 2;
-
-    Object.values(uniMap).forEach(function(v, i) {
-      var arc = (v / total) * 2 * Math.PI;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, r, start, start + arc);
-      ctx.closePath();
-      ctx.fillStyle = colors[i % colors.length];
-      ctx.fill();
-      start += arc;
-    });
-
-    // Centre hole (donut)
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.55, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-  },
-
-  _bindUI: function() {
     var self = this;
-    ['periodDaily','periodWeekly','periodMonthly'].forEach(function(id) {
-      var btn = document.getElementById(id);
-      if (btn) btn.addEventListener('click', function() {
-        document.querySelectorAll('.chart-period-btn').forEach(function(b){ b.classList.remove('active'); });
-        btn.classList.add('active');
-        self.period = id.replace('period','').toLowerCase();
-        self._drawAttendanceChart();
-      });
-    });
-  },
+    var rows = uids.map(function(u) {
+      var rec = fromRecords[u] || {};
+      var prof = self._users[u] || {};
+      return {
+        name: rec.name || prof.fullName || 'Unknown student',
+        matric: rec.matric || prof.studentId || '',
+        attended: perStudent[u],
+        pct: Math.round(perStudent[u] / total * 100)
+      };
+    }).sort(function(a, b) { return (a.pct - b.pct) || a.name.localeCompare(b.name); });
+
+    detail.innerHTML = rows.map(function(r) {
+      var cls = r.pct >= 75 ? 'badge-success' : 'badge-muted';
+      var color = r.pct >= 75 ? '' : (r.pct >= 50 ? ' style="background:#fef3c7; color:#92400e"' : ' style="background:#fee2e2; color:#991b1b"');
+      return '<div class="attendance-item" style="align-items:center"><div class="attendance-item-body">' +
+        '<div class="attendance-item-code">' + anEsc(r.name) + '</div>' +
+        '<div class="attendance-item-name">' + (r.matric ? 'Matric: ' + anEsc(r.matric) : '<span class="text-muted">No matric number</span>') + '</div>' +
+        '<div class="text-muted" style="font-size:0.75rem">' + r.attended + ' of ' + total + ' class' + (total === 1 ? '' : 'es') + '</div>' +
+      '</div><span class="badge ' + cls + '"' + color + '>' + r.pct + '%</span></div>';
+    }).join('');
+  }
 };
 
 document.addEventListener('DOMContentLoaded', function() { AnalyticsScreen.init(); });
