@@ -23,278 +23,50 @@
   <!-- ── App Bar ──────────────────────────────────────────── -->
   <header class="app-bar">
     <h1 class="app-bar-title">Analytics</h1>
-    <div class="app-bar-actions">
-      <button class="app-bar-btn" id="dateRangeBtn" aria-label="Date range">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-          <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-        </svg>
-      </button>
-    </div>
   </header>
 
   <main class="page-content">
 
-    <!-- Date range filter -->
-    <button class="btn btn-secondary btn-sm mb-20" id="datePickerBtn" style="border-radius:var(--radius-full); padding:6px 14px">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-        <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-      </svg>
-      May 1 – May 31, 2025
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="6 9 12 15 18 9"/>
-      </svg>
-    </button>
-
-    <!-- ── Stats grid ─────────────────────────────────────── -->
-    <div class="stat-grid-4 mb-20">
-      <div class="stat-card">
-        <div class="stat-card-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
-          </svg>
-        </div>
-        <div class="stat-card-value" id="statTotalLectures">42</div>
-        <div class="stat-card-label">Total Lectures</div>
-        <div class="stat-change up">↑ 12% vs Apr</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-card-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-            <circle cx="9" cy="7" r="4"/>
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-          </svg>
-        </div>
-        <div class="stat-card-value" id="statTotalStudents">2,856</div>
-        <div class="stat-card-label">Students Reached</div>
-        <div class="stat-change up">↑ 18% vs Apr</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-card-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-            <circle cx="12" cy="7" r="4"/>
-          </svg>
-        </div>
-        <div class="stat-card-value" id="statAvgStudents">68</div>
-        <div class="stat-card-label">Avg Students</div>
-        <div class="stat-change up">↑ 8% vs Apr</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-card-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-          </svg>
-        </div>
-        <div class="stat-card-value" id="statBroadcastHours">86.5</div>
-        <div class="stat-card-label">Broadcast Hours</div>
-        <div class="stat-change up">↑ 15% vs Apr</div>
-      </div>
+    <!-- Pickers -->
+    <div class="form-group">
+      <label class="form-label" for="anRoom">Class</label>
+      <select id="anRoom" class="form-input" style="width:100%"></select>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="anPeriod">Period</label>
+      <select id="anPeriod" class="form-input" style="width:100%">
+        <option value="7">Last 7 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="all">All time</option>
+      </select>
     </div>
 
-    <!-- ── Student Attendance chart ───────────────────────── -->
+    <!-- Stats -->
+    <div class="stat-grid-4 mb-20" id="anStats">
+      <div class="stat-card"><div class="stat-card-icon">📅</div><div class="stat-card-value" id="anSessions">–</div><div class="stat-card-label">Classes Held</div></div>
+      <div class="stat-card"><div class="stat-card-icon">👥</div><div class="stat-card-value" id="anReached">–</div><div class="stat-card-label">Students Reached</div></div>
+      <div class="stat-card"><div class="stat-card-icon">📈</div><div class="stat-card-value" id="anAvg">–</div><div class="stat-card-label">Avg per Class</div></div>
+      <div class="stat-card"><div class="stat-card-icon">⏱️</div><div class="stat-card-value" id="anStay">–</div><div class="stat-card-label">Avg Time Stayed</div></div>
+      <div class="stat-card"><div class="stat-card-icon">✅</div><div class="stat-card-value" id="anRate">–</div><div class="stat-card-label">Attendance Rate</div></div>
+      <div class="stat-card"><div class="stat-card-icon">📍</div><div class="stat-card-value" id="anVerified">–</div><div class="stat-card-label">Location Verified</div></div>
+    </div>
+
+    <!-- Attendance per class day -->
     <div class="chart-card">
-      <div class="chart-header">
-        <span class="chart-title">Student Attendance Over Time</span>
-        <div class="chart-period-btns">
-          <button class="chart-period-btn active" id="periodDaily">Daily</button>
-          <button class="chart-period-btn" id="periodWeekly">Weekly</button>
-          <button class="chart-period-btn" id="periodMonthly">Monthly</button>
-        </div>
-      </div>
-      <!-- Chart rendered by analytics.js using Canvas API -->
-      <div style="position:relative; height:160px; background:var(--surface); border-radius:var(--radius); overflow:hidden">
-        <canvas id="attendanceChart" style="width:100%; height:100%"></canvas>
-      </div>
-      <div style="text-align:center; font-size:0.75rem; color:var(--text-muted); margin-top:8px">
-        — Students Attended
-      </div>
+      <div class="chart-header"><span class="chart-title">Attendance per Class</span></div>
+      <div id="anBars"><div class="empty-state"><p>Loading...</p></div></div>
     </div>
 
-    <!-- ── Two column charts ──────────────────────────────── -->
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px">
-
-      <!-- Lectures by Faculty bar chart -->
-      <div class="chart-card" style="padding:12px">
-        <div style="font-size:0.8125rem; font-weight:700; margin-bottom:12px">
-          Lectures by Faculty
-        </div>
-        <div id="facultyBarChart" style="display:flex; flex-direction:column; gap:8px">
-          <div>
-            <div style="display:flex; justify-content:space-between; font-size:0.6875rem; margin-bottom:3px">
-              <span>Engineering</span><span style="font-weight:700">22</span>
-            </div>
-            <div style="height:6px; background:var(--border); border-radius:3px">
-              <div style="width:88%; height:100%; background:var(--primary); border-radius:3px"></div>
-            </div>
-          </div>
-          <div>
-            <div style="display:flex; justify-content:space-between; font-size:0.6875rem; margin-bottom:3px">
-              <span>Business</span><span style="font-weight:700">10</span>
-            </div>
-            <div style="height:6px; background:var(--border); border-radius:3px">
-              <div style="width:40%; height:100%; background:var(--primary); border-radius:3px"></div>
-            </div>
-          </div>
-          <div>
-            <div style="display:flex; justify-content:space-between; font-size:0.6875rem; margin-bottom:3px">
-              <span>Medicine</span><span style="font-weight:700">6</span>
-            </div>
-            <div style="height:6px; background:var(--border); border-radius:3px">
-              <div style="width:24%; height:100%; background:var(--primary); border-radius:3px"></div>
-            </div>
-          </div>
-          <div>
-            <div style="display:flex; justify-content:space-between; font-size:0.6875rem; margin-bottom:3px">
-              <span>Law</span><span style="font-weight:700">4</span>
-            </div>
-            <div style="height:6px; background:var(--border); border-radius:3px">
-              <div style="width:16%; height:100%; background:var(--primary); border-radius:3px"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Student distribution pie chart -->
-      <div class="chart-card" style="padding:12px">
-        <div style="font-size:0.8125rem; font-weight:700; margin-bottom:12px">
-          Student Distribution
-        </div>
-        <canvas id="distributionChart" style="width:100%; max-height:100px"></canvas>
-        <div style="display:flex; flex-direction:column; gap:4px; margin-top:8px">
-          <div style="display:flex; align-items:center; gap:6px; font-size:0.6875rem">
-            <div style="width:10px; height:10px; border-radius:2px; background:var(--primary); flex-shrink:0"></div>
-            <span style="flex:1">Univ. of Technology</span>
-            <span style="font-weight:700">35%</span>
-          </div>
-          <div style="display:flex; align-items:center; gap:6px; font-size:0.6875rem">
-            <div style="width:10px; height:10px; border-radius:2px; background:#3b82f6; flex-shrink:0"></div>
-            <span style="flex:1">State University</span>
-            <span style="font-weight:700">25%</span>
-          </div>
-          <div style="display:flex; align-items:center; gap:6px; font-size:0.6875rem">
-            <div style="width:10px; height:10px; border-radius:2px; background:#60a5fa; flex-shrink:0"></div>
-            <span style="flex:1">City University</span>
-            <span style="font-weight:700">20%</span>
-          </div>
-        </div>
-      </div>
-
-    </div>
-
-    <!-- ── Top Performing Lectures table ─────────────────── -->
+    <!-- Detail: students (one class) or classes (all) -->
     <div class="chart-card">
-      <div class="chart-header">
-        <span class="chart-title">Top Performing Lectures</span>
-        <a href="#" class="text-primary body-sm font-semibold">View All ›</a>
-      </div>
-
-      <div style="overflow-x:auto">
-        <table style="width:100%; border-collapse:collapse; font-size:0.8125rem">
-          <thead>
-            <tr style="border-bottom:1px solid var(--border)">
-              <th style="text-align:left; padding:8px 0; color:var(--text-muted); font-weight:600; font-size:0.75rem">Lecture Title</th>
-              <th style="text-align:left; padding:8px 6px; color:var(--text-muted); font-weight:600; font-size:0.75rem; white-space:nowrap">Faculty</th>
-              <th style="text-align:left; padding:8px 6px; color:var(--text-muted); font-weight:600; font-size:0.75rem">Date</th>
-              <th style="text-align:right; padding:8px 6px; color:var(--text-muted); font-weight:600; font-size:0.75rem">Students</th>
-              <th style="text-align:right; padding:8px 0; color:var(--text-muted); font-weight:600; font-size:0.75rem">Rate</th>
-            </tr>
-          </thead>
-          <tbody id="topLecturesTable">
-            <tr style="border-bottom:1px solid var(--border)">
-              <td style="padding:10px 0">
-                <div style="font-weight:600; color:var(--text)">Machine Learning Basics</div>
-              </td>
-              <td style="padding:10px 6px; color:var(--text-muted)">Engineering</td>
-              <td style="padding:10px 6px; color:var(--text-muted); white-space:nowrap">May 20</td>
-              <td style="padding:10px 6px; text-align:right; font-weight:600; color:var(--primary)">342</td>
-              <td style="padding:10px 0; text-align:right">
-                <span class="badge badge-success">92%</span>
-              </td>
-            </tr>
-            <tr style="border-bottom:1px solid var(--border)">
-              <td style="padding:10px 0">
-                <div style="font-weight:600; color:var(--text)">Financial Markets Overview</div>
-              </td>
-              <td style="padding:10px 6px; color:var(--text-muted)">Business</td>
-              <td style="padding:10px 6px; color:var(--text-muted); white-space:nowrap">May 15</td>
-              <td style="padding:10px 6px; text-align:right; font-weight:600; color:var(--primary)">289</td>
-              <td style="padding:10px 0; text-align:right">
-                <span class="badge badge-success">90%</span>
-              </td>
-            </tr>
-            <tr style="border-bottom:1px solid var(--border)">
-              <td style="padding:10px 0">
-                <div style="font-weight:600; color:var(--text)">Human Anatomy – Part 1</div>
-              </td>
-              <td style="padding:10px 6px; color:var(--text-muted)">Medicine</td>
-              <td style="padding:10px 6px; color:var(--text-muted); white-space:nowrap">May 8</td>
-              <td style="padding:10px 6px; text-align:right; font-weight:600; color:var(--primary)">276</td>
-              <td style="padding:10px 0; text-align:right">
-                <span class="badge badge-success">88%</span>
-              </td>
-            </tr>
-            <tr style="border-bottom:1px solid var(--border)">
-              <td style="padding:10px 0">
-                <div style="font-weight:600; color:var(--text)">Constitutional Law Fundamentals</div>
-              </td>
-              <td style="padding:10px 6px; color:var(--text-muted)">Law</td>
-              <td style="padding:10px 6px; color:var(--text-muted); white-space:nowrap">May 13</td>
-              <td style="padding:10px 6px; text-align:right; font-weight:600; color:var(--primary)">231</td>
-              <td style="padding:10px 0; text-align:right">
-                <span class="badge badge-success">87%</span>
-              </td>
-            </tr>
-            <tr>
-              <td style="padding:10px 0">
-                <div style="font-weight:600; color:var(--text)">Data Structures in C++</div>
-              </td>
-              <td style="padding:10px 6px; color:var(--text-muted)">Engineering</td>
-              <td style="padding:10px 6px; color:var(--text-muted); white-space:nowrap">May 5</td>
-              <td style="padding:10px 6px; text-align:right; font-weight:600; color:var(--primary)">224</td>
-              <td style="padding:10px 0; text-align:right">
-                <span class="badge badge-success">85%</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <div class="chart-header"><span class="chart-title" id="anDetailTitle">Details</span></div>
+      <div id="anDetail" class="flex flex-col gap-8"></div>
     </div>
 
   </main>
 
-  <!-- ── Bottom Nav ────────────────────────────────────────── -->
-  <nav class="bottom-nav">
-    <a href="lecturer-dashboard.html" class="nav-item">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
-        <rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
-      </svg>
-      Dashboard
-    </a>
-    <a href="lecturer-rooms.html" class="nav-item">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
-      </svg>
-      Rooms
-    </a>
-    <a href="schedule.html" class="nav-item">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-        <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-      </svg>
-      Schedule
-    </a>
-    <a href="analytics.html" class="nav-item active">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
-      </svg>
-      Analytics
-    </a>
-  </nav>
+  <!-- ── Bottom Nav (built by app.js from the user's role) ── -->
+  <nav class="bottom-nav"></nav>
 
 </div>
 
