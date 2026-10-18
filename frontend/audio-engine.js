@@ -64,33 +64,44 @@
     _room: null,
     _micStream: null,
 
+    fallbackReason: '',
+
     async start(roomId) {
       this.roomId = roomId;
-      var info = null;
+      this.fallbackReason = '';
 
       if (window.LivekitClient) {
         try {
-          info = await fetchToken(roomId);
+          var info = await fetchToken(roomId);
+          this.engine = 'livekit';
+          await this._startLiveKit(roomId, info);
+          Toast.success('Live on the media server.');
+          return true;
         } catch (err) {
-          if (!canFallBack(err)) throw err;
-          console.warn('[Audio] Media server unavailable, using peer-to-peer fallback:', err.message);
+          // A denied microphone would fail the old engine too, so tell the lecturer right away
+          if (err.code === 'mic_denied') throw err;
+          // Anything else: the class must still go live, so use the older engine
+          console.warn('[Audio] Media server failed, using direct mode:', err);
+          this.fallbackReason = err.message || 'unknown problem';
+          await this._abandonLiveKit();
         }
       } else {
-        console.warn('[Audio] LiveKit library not loaded, using peer-to-peer fallback.');
+        this.fallbackReason = 'the audio library did not load';
+        console.warn('[Audio] LiveKit library not loaded, using direct mode.');
       }
 
-      if (!info) {
-        this.engine = 'mesh';
-        var ok = await window.MeshBroadcaster.start(roomId);
-        await rtdb.ref(RTPaths.room(roomId)).update({ audioEngine: 'mesh' });
-        Toast.warning('Media server not available. Using direct mode, which suits small classes only.');
-        return ok;
-      }
+      this.engine = 'mesh';
+      var ok = await window.MeshBroadcaster.start(roomId);
+      await rtdb.ref(RTPaths.room(roomId)).update({ audioEngine: 'mesh' });
+      Toast.warning('Media server unavailable (' + this.fallbackReason + '). Using direct mode, which suits small classes only.');
+      return ok;
+    },
 
-      this.engine = 'livekit';
-      await this._startLiveKit(roomId, info);
-      Toast.success('Live on the media server.');
-      return true;
+    async _abandonLiveKit() {
+      var room = this._room;
+      this._room = null;
+      this._micStream = null;
+      if (room) { try { await room.disconnect(); } catch (e) {} }
     },
 
     async _startLiveKit(roomId, info) {
@@ -120,7 +131,9 @@
       } catch (e) {
         try { await room.disconnect(); } catch (x) {}
         this._room = null;
-        throw new Error('Microphone access denied.');
+        var micErr = new Error('Microphone access denied.');
+        micErr.code = 'mic_denied';
+        throw micErr;
       }
 
       this._refreshMicStream();
