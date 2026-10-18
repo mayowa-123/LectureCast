@@ -56,14 +56,20 @@ var BroadcastScreen = {
    */
   _goLive: async function() {
     if (typeof Toast.info === 'function') Toast.info('Getting your location...');
-    var ok = await this._captureAndSaveLecturerLocation();
+    var ok = this._locationSaved ? true : await this._captureAndSaveLecturerLocation();
     if (!ok) {
       this._showLocationBlocker();
       return;
     }
     this._hideLocationBlocker();
 
-    await this._startBroadcast();
+    var started = await this._startBroadcast();
+    if (!started) {
+      this._showStartFailure();
+      return;
+    }
+    this._hideStartFailure();
+    this._showEngineNote();
     if (window.ScreenAwake) ScreenAwake.enableIfPreferred();
 
     if (!this._uiReady) {
@@ -73,6 +79,64 @@ var BroadcastScreen = {
       this._bindUI();
       initTabs('broadcastTabs');
       this._startRoster();
+    }
+  },
+
+  /** Starting can fail after the page already says ON AIR. Say so clearly, and let the lecturer retry. */
+  _showStartFailure: function() {
+    var self = this;
+    var el = document.getElementById('startFailure');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'startFailure';
+      el.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:20px;';
+      el.innerHTML =
+        '<div style="background:#fff;color:#111;border-radius:16px;padding:24px;max-width:360px;width:100%;text-align:center;">' +
+          '<div style="font-size:40px;">⚠️</div>' +
+          '<h3 style="margin:8px 0;">The class did not go live</h3>' +
+          '<p style="font-size:14px;color:#444;margin:0 0 8px;">Students cannot join yet.</p>' +
+          '<p id="startFailureMsg" style="font-size:13px;color:#b00020;margin:0 0 16px;word-break:break-word;"></p>' +
+          '<button id="startRetryBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#0f766e;color:#fff;font-size:16px;margin-bottom:8px;">Try again</button>' +
+          '<button id="startBackBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#e5e7eb;color:#111;font-size:16px;">Back to rooms</button>' +
+        '</div>';
+      document.body.appendChild(el);
+      document.getElementById('startBackBtn').onclick = function() { window.location.href = 'lecturer-rooms.html'; };
+      document.getElementById('startRetryBtn').onclick = function() {
+        var btn = document.getElementById('startRetryBtn');
+        btn.disabled = true;
+        btn.textContent = 'Starting...';
+        self._goLive();
+      };
+    }
+    document.getElementById('startFailureMsg').textContent = this._startError || '';
+    var retry = document.getElementById('startRetryBtn');
+    retry.disabled = false;
+    retry.textContent = 'Try again';
+    el.style.display = 'flex';
+  },
+
+  _hideStartFailure: function() {
+    var el = document.getElementById('startFailure');
+    if (el) el.style.display = 'none';
+  },
+
+  /** Which audio engine is running, so the lecturer (and we) can see it at a glance. */
+  _showEngineNote: function() {
+    var bar = document.getElementById('onAirBar');
+    if (!bar) return;
+    var note = document.getElementById('engineNote');
+    if (!note) {
+      note = document.createElement('div');
+      note.id = 'engineNote';
+      note.style.cssText = 'padding:6px 16px; font-size:0.75rem;';
+      bar.insertAdjacentElement('afterend', note);
+    }
+    if (Broadcaster.engine === 'livekit') {
+      note.style.color = '#16a34a';
+      note.textContent = 'Audio: media server';
+    } else {
+      note.style.color = '#d97706';
+      note.textContent = 'Audio: direct mode (small classes only)' + (Broadcaster.fallbackReason ? ' · ' + Broadcaster.fallbackReason : '');
     }
   },
 
@@ -153,8 +217,12 @@ var BroadcastScreen = {
       }
 
       Toast.success('Broadcasting started! Students can now join.');
+      return true;
     } catch(err) {
-      Toast.error(err.message || 'Could not start broadcast. Check microphone permission.');
+      console.error('[Broadcast] start failed:', err);
+      this._startError = (err && err.message) || 'Could not start the broadcast. Check microphone permission.';
+      try { await Broadcaster.stop(); } catch (e) {}   // leave nothing half-started
+      return false;
     }
   },
 
@@ -207,6 +275,7 @@ var BroadcastScreen = {
       });
       console.log('[Location] Saved to room. Geofencing active.');
       Toast.success('Location captured (accuracy about ' + Math.round(location.accuracy || 0) + 'm). Geofencing is active.');
+      this._locationSaved = true;
       return true;
     } catch (saveErr) {
       console.error('[Location] Failed to save location to room:', saveErr.message);
