@@ -126,6 +126,15 @@ var ListeningScreen = {
       window.Listener.initAudioElement();
     }
 
+    // The audio engine is chosen when the lecturer starts the class, so only join one that is on air
+    try {
+      var liveSnap = await rtdb.ref(RTPaths.room(this.roomId) + '/isLive').once('value');
+      if (liveSnap.val() !== true) {
+        Toast.warning('This class is not live yet. Please wait for the lecturer to start it.');
+        return;
+      }
+    } catch (e) { /* if this check fails, let the join below report the real problem */ }
+
     try {
       console.log('[Listening] Joining WebRTC room...');
       await Listener.join(this.roomId, uid);
@@ -150,19 +159,25 @@ var ListeningScreen = {
   },
 
   _listenRoomStatus: function() {
+    var self = this;
+    var wasLive = null;
     var ref = rtdb.ref(RTPaths.room(this.roomId) + '/isLive');
     ref.on('value', function(snap) {
       var isLive  = snap.val();
       var circle  = document.getElementById('listeningCircle');
       var label   = document.getElementById('listeningLabel');
-      if (isLive === false) {
-        if (circle) circle.classList.add('paused');
-        if (label)  label.textContent = 'ENDED';
-        Toast.info('The lecturer has ended this broadcast.');
-      } else {
+      if (isLive === true) {
         if (circle) circle.classList.remove('paused');
-        if (label)  label.textContent = 'LISTENING';
+        if (label)  label.textContent = self._isListening ? 'LISTENING' : 'LIVE';
+        if (wasLive === false && !self._isListening) Toast.info('The class is live now. Tap Start Listening.');
+      } else {
+        // never started yet vs. finished
+        var neverStarted = !self.roomData || self.roomData.status === 'idle';
+        if (circle) circle.classList.add('paused');
+        if (label)  label.textContent = neverStarted ? 'WAITING' : 'ENDED';
+        Toast.info(neverStarted ? 'Waiting for the lecturer to start the class.' : 'The lecturer has ended this broadcast.');
       }
+      wasLive = (isLive === true);
     });
     this._listeners.push({ ref: ref, event: 'value' });
   },
