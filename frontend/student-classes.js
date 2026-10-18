@@ -96,7 +96,7 @@ var StudentClassesPage = {
         Promise.all(roomPromises).then(function(rooms) {
           var valid = rooms.filter(function(r) { return r; });
           self._renderEnrolledClasses(valid);
-          self._renderUpcomingClasses(valid.filter(function(r) { return r.status === 'upcoming'; }));
+          self._renderUpcomingClasses(valid.filter(function(r) { return ScheduleUtil.hasSchedule(r); }));
         });
       }, function(err) {
         self._showError('myClassesList', err);
@@ -156,12 +156,22 @@ var StudentClassesPage = {
     var container = document.getElementById('upcomingClassesList');
     if (!container) return;
 
-    if (!rooms.length) {
-      container.innerHTML = '<div class="empty-state"><p>No upcoming classes</p></div>';
+    var upcoming = rooms.map(function(room) {
+      return { room: room, next: ScheduleUtil.nextOccurrence(room.schedule) };
+    }).filter(function(x) { return x.next; })
+      .sort(function(a, b) { return a.next.start - b.next.start; })
+      .slice(0, 5);
+
+    if (!upcoming.length) {
+      container.innerHTML = '<div class="empty-state"><p>No upcoming classes. Your lecturers have not set times yet.</p></div>';
       return;
     }
 
-    container.innerHTML = rooms.slice(0, 5).map(function(room) {
+    container.innerHTML = upcoming.map(function(x) {
+      var room = x.room, sched = room.schedule;
+      var when = ScheduleUtil.dayLabel(x.next.daysAway, x.next.start) + ', ' + ScheduleUtil.range(sched) + (sched.venue ? ' · ' + sched.venue : '');
+      var live = room.status === 'live'
+        ? '<span class="badge badge-success" style="font-size:0.6875rem; margin-top:4px">LIVE now</span>' : '';
       return '' +
         '<div class="class-card">' +
           '<div class="class-card-icon" style="background:var(--surface-2); color:var(--text-muted)">' +
@@ -172,7 +182,7 @@ var StudentClassesPage = {
           '<div class="class-card-body">' +
             '<div class="class-card-code" style="color:var(--text-muted)">' + scEsc(room.courseCode || '') + '</div>' +
             '<div class="class-card-name">' + scEsc(room.courseTitle || '') + '</div>' +
-            (room.scheduledTime ? '<div class="class-card-meta" style="font-size:0.75rem">' + scEsc(room.scheduledTime) + '</div>' : '') +
+            '<div class="class-card-meta" style="font-size:0.75rem">' + scEsc(when) + '</div>' + live +
           '</div>' +
         '</div>';
     }).join('');
