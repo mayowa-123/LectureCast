@@ -41,6 +41,15 @@ var BroadcastScreen = {
   _uiReady: false,
 
   init: async function() {
+    // Opened inside the overlay while a class is already live? Never start a second broadcast.
+    if (window.self !== window.top) {
+      try {
+        var p0 = new URLSearchParams(window.location.search);
+        var rid = p0.get('id');
+        if (rid && window.top.LectureCastBroadcastHost && window.top.LectureCastBroadcastHost.openRoom(rid)) return;
+      } catch (e) {}
+    }
+
     // Get room ID from URL
     var params = new URLSearchParams(window.location.search);
     this.roomId = params.get('id');
@@ -70,6 +79,7 @@ var BroadcastScreen = {
     }
     this._hideStartFailure();
     this._showEngineNote();
+    if (window.LectureCastBroadcastHost) LectureCastBroadcastHost.start(this.roomData || {}, this.roomId);
     if (window.ScreenAwake) ScreenAwake.enableIfPreferred();
 
     if (!this._uiReady) {
@@ -655,6 +665,8 @@ var BroadcastScreen = {
     var backBtn = document.getElementById('backBtn');
     if (backBtn) backBtn.addEventListener('click', function(e) {
       e.preventDefault();
+      // Stay live: show the dashboard on top of the broadcast. Only fall back to the stop question if the host is missing.
+      if (window.LectureCastBroadcastHost && LectureCastBroadcastHost.open('lecturer-dashboard.html')) return;
       Modal.open('confirmStopModal');
     });
   },
@@ -703,6 +715,7 @@ var BroadcastScreen = {
       }
 
       await Broadcaster.stop();
+      if (window.LectureCastBroadcastHost) LectureCastBroadcastHost.stop();
       await RoomsModule.stopBroadcast(this.roomId, {
         peakStudents:    this.peakStudents,
         durationSeconds: duration,
