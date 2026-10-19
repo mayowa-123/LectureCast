@@ -30,6 +30,15 @@ var ListeningScreen = {
   _isListening: false,
 
   init: async function() {
+    // Opened inside the overlay while a class is already playing? Hand it to the page that holds the audio.
+    if (window.self !== window.top) {
+      try {
+        var p0  = new URLSearchParams(window.location.search);
+        var rid = p0.get('roomId') || p0.get('id') || p0.get('code');
+        if (rid && window.top.LectureCastHost && window.top.LectureCastHost.openRoom(rid)) return;
+      } catch (e) {}
+    }
+
     if (window.ScreenAwake) ScreenAwake.enableIfPreferred();
     var params = new URLSearchParams(window.location.search);
     this.roomId = params.get('roomId') || params.get('id') || params.get('code');
@@ -139,6 +148,7 @@ var ListeningScreen = {
       console.log('[Listening] Joining WebRTC room...');
       await Listener.join(this.roomId, uid);
       this._isListening = true;
+      if (window.LectureCastHost) LectureCastHost.start(this.roomData || {}, this.roomId);
       var btn = document.getElementById('startListeningBtn');
       if (btn) btn.classList.add('hidden');
       Toast.success('Connected! Audio will start automatically.');
@@ -172,6 +182,7 @@ var ListeningScreen = {
         if (wasLive === false && !self._isListening) Toast.info('The class is live now. Tap Start Listening.');
       } else {
         // never started yet vs. finished
+        if (window.LectureCastHost && self._isListening) LectureCastHost.close();
         var neverStarted = !self.roomData || self.roomData.status === 'idle';
         if (circle) circle.classList.add('paused');
         if (label)  label.textContent = neverStarted ? 'WAITING' : 'ENDED';
@@ -211,26 +222,35 @@ var ListeningScreen = {
       if (btn) btn.addEventListener('click', function() { self._leave(); });
     });
 
+    // ── Back arrow: keep the class playing and open the app on top of it ──
+    var backBtn = document.getElementById('backBtn');
+    if (backBtn) backBtn.addEventListener('click', function(e) {
+      if (window.LectureCastHost && LectureCastHost.open('student-dashboard.html')) e.preventDefault();
+    });
+
     // ── Q&A Navigation ──
     var qaBtn = document.getElementById('goToQABtn');
     if (qaBtn) qaBtn.addEventListener('click', function(e) {
       e.preventDefault();
-      window.location.href = 'live-qa.html?id=' + self.roomId;
+      var url = 'live-qa.html?id=' + self.roomId;
+      if (!(window.LectureCastHost && LectureCastHost.open(url))) window.location.href = url;
     });
 
     // ── Notes Navigation ──
     var notesBtn = document.getElementById('goToNotesBtn');
     if (notesBtn) notesBtn.addEventListener('click', function(e) {
       e.preventDefault();
-      window.location.href = 'live-notes.html?id=' + self.roomId;
+      var url = 'live-notes.html?id=' + self.roomId;
+      if (!(window.LectureCastHost && LectureCastHost.open(url))) window.location.href = url;
     });
   },
 
-  _leave: async function() {
+  _leave: async function(dest) {
+    if (window.LectureCastHost) LectureCastHost.stop();
     await Listener.leave();
     await this._recordLeave();
     this._cleanup();
-    window.location.href = 'student-dashboard.html';
+    window.location.href = (typeof dest === 'string' && dest) ? dest : 'student-dashboard.html';
   },
 
   _recordAttendance: async function() {
