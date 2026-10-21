@@ -69,11 +69,13 @@ var AttendanceScreen = {
     try {
       var snap = await db.collection(Collections.ATTENDANCE)
         .where('studentId', '==', uid)
-        .orderBy('joinedAt', 'desc')
-        .limit(200)
         .get();
 
-      this.records = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); });
+      // Sorted here (newest first) so no Firestore index is required
+      var ms = function(r) { var t = r.joinedAt; return t && t.toMillis ? t.toMillis() : (typeof t === 'number' ? t : 0); };
+      this.records = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); })
+        .sort(function(a, b) { return ms(b) - ms(a); })
+        .slice(0, 200);
       await this._enrichOldRecords();
       this._calcStats();
       this._renderList();
