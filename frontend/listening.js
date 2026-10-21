@@ -258,18 +258,25 @@ var ListeningScreen = {
     if (!uid) return;
 
     try {
+      // Equality filters only (no orderBy), so Firestore needs no custom index.
+      // A missing index used to make this throw and attendance was never saved.
       var attendSnap = await db
         .collection(Collections.ATTENDANCE)
         .where('studentId', '==', uid)
         .where('roomId', '==', this.roomId)
-        .orderBy('joinedAt', 'desc')
-        .limit(1)
         .get();
 
-      if (!attendSnap.empty && attendSnap.docs[0].data().leftAt === null) {
-        this._attendanceId = attendSnap.docs[0].id;
-        var prevJoined = attendSnap.docs[0].data().joinedAt;
-        this._joinedAtMs = (prevJoined && prevJoined.toMillis) ? prevJoined.toMillis() : Date.now();
+      var openDoc = null;
+      attendSnap.docs.forEach(function(d) {
+        var x = d.data();
+        if (x.leftAt !== null && x.leftAt !== undefined) return;
+        var t = x.joinedAt && x.joinedAt.toMillis ? x.joinedAt.toMillis() : 0;
+        if (!openDoc || t > openDoc.t) openDoc = { doc: d, t: t };
+      });
+
+      if (openDoc) {
+        this._attendanceId = openDoc.doc.id;
+        this._joinedAtMs = openDoc.t || Date.now();
         return;
       }
 
@@ -281,6 +288,7 @@ var ListeningScreen = {
       var docRef = await db.collection(Collections.ATTENDANCE).add({
         studentId:        uid,
         roomId:           this.roomId,
+        lecturerId:       r.lecturerId || '',   // lets the lecturer read this record under the security rules
         joinedAt:         serverTimestamp(),
         leftAt:           null,
         // Copied from the room so history stays readable even if the room changes later
@@ -329,6 +337,7 @@ var ListeningScreen = {
     // Listen to all students in this room currently
     this._unsubAttendance = db.collection(Collections.ATTENDANCE)
       .where('roomId', '==', this.roomId)
+      .where('lecturerId', '==', (this.roomData && this.roomData.lecturerId) || '')
       .where('leftAt', '==', null)
       .onSnapshot(function(snap) {
         var students = snap.docs.map(function(doc) {
