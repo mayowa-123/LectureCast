@@ -334,7 +334,10 @@ var BroadcastScreen = {
     this._listeners.push({ ref: ref, event: 'value' });
 
     // Names, matric numbers and who has left (single equality filter, no index needed)
-    this._unsubRoster = db.collection(Collections.ATTENDANCE).where('roomId', '==', this.roomId)
+    var rosterUid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    this._unsubRoster = db.collection(Collections.ATTENDANCE)
+      .where('roomId', '==', this.roomId)
+      .where('lecturerId', '==', rosterUid)
       .onSnapshot(function(snap) {
         self._attendance = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); });
         self._renderRoster();
