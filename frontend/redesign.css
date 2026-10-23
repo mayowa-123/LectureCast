@@ -1,0 +1,257 @@
+/* ============================================================
+   LectureCast — redesign.css
+   Visual polish only. No behaviour, no data, no backend changes.
+   Load AFTER main.css / dashboard.css / responsive.css.
+   Used by: analytics.html, schedule.html (more pages can add it later)
+   ============================================================ */
+
+:root {
+  --primary:        #0a6aa8;
+  --primary-dark:   #07548a;
+  --primary-light:  #e7f1f9;
+  --card-shadow:    0 2px 10px rgba(16, 42, 67, 0.07);
+  --card-border:    #e8edf2;
+}
+[data-theme="dark"] { --card-border: #2e3234; --primary-light: #14293a; }
+
+body { background: #f6f8fb; }
+[data-theme="dark"] body { background: var(--bg); }
+
+/* ── Top bar ─────────────────────────────────────────────── */
+.app-bar {
+  height: 60px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--card-border);
+  box-shadow: 0 1px 0 rgba(16, 42, 67, 0.03);
+}
+.app-bar-title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  color: var(--primary);
+}
+.app-bar-btn { border-radius: 50%; }
+.app-bar .btn-sm { border-radius: 999px; font-weight: 700; }
+
+.page-content { padding: 16px 16px 24px; }
+
+/* ── Bottom navigation ───────────────────────────────────── */
+.bottom-nav {
+  background: var(--bg);
+  border-top: 1px solid var(--card-border);
+  box-shadow: 0 -4px 16px rgba(16, 42, 67, 0.05);
+}
+.nav-item { font-weight: 600; }
+.nav-item.active::before { width: 36px; height: 3px; border-radius: 0 0 4px 4px; }
+
+/* ── Buttons & badges ────────────────────────────────────── */
+.btn-primary {
+  background: linear-gradient(180deg, #1380c4, var(--primary));
+  box-shadow: 0 2px 6px rgba(10, 106, 168, 0.28);
+  font-weight: 700;
+}
+.btn-secondary { background: var(--bg); border: 1.5px solid var(--primary); color: var(--primary); font-weight: 700; }
+.badge { font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+
+/* ── Empty / loading states ──────────────────────────────── */
+.empty-state {
+  background: var(--bg);
+  border: 1.5px dashed #cfd9e3;
+  border-radius: 16px;
+  padding: 28px 18px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* ============================================================
+   ANALYTICS
+   ============================================================ */
+
+/* The two pickers sit side by side */
+.filter-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+.filter-row .form-group { gap: 4px; }
+.filter-row .form-label { font-size: 0.6875rem; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
+
+#anRoom, #anPeriod {
+  -webkit-appearance: none; appearance: none;
+  background-color: var(--bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%230a6aa8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  border: 1.5px solid #cfe0ee;
+  border-radius: 14px;
+  padding: 11px 36px 11px 14px;
+  font-weight: 600;
+  color: var(--primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  box-shadow: var(--card-shadow);
+}
+
+/* Stat cards: 3 across, icon on top, big number */
+.stat-grid-4 { grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.stat-card {
+  background: var(--bg);
+  border: 1px solid var(--card-border);
+  border-radius: 18px;
+  padding: 14px 6px 12px;
+  text-align: center;
+  box-shadow: var(--card-shadow);
+}
+.stat-card-icon {
+  width: 40px; height: 40px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  font-size: 1.05rem;
+  line-height: 1;
+  background: var(--primary-light);
+}
+.stat-card:nth-child(2) .stat-card-icon { background: #ede9fb; }
+.stat-card:nth-child(3) .stat-card-icon { background: #e3f6ec; }
+.stat-card:nth-child(4) .stat-card-icon { background: #fdf0dc; }
+.stat-card:nth-child(5) .stat-card-icon { background: #dff4f3; }
+.stat-card:nth-child(6) .stat-card-icon { background: #fde7ec; }
+.stat-card-value { font-size: 1.5rem; font-weight: 800; color: var(--primary); line-height: 1.15; }
+.stat-card-label { font-size: 0.6875rem; font-weight: 600; line-height: 1.25; padding: 0 4px; }
+
+/* Chart cards */
+.chart-card {
+  background: var(--bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  padding: 16px 14px;
+  box-shadow: var(--card-shadow);
+  margin-bottom: 14px;
+}
+.chart-header { margin-bottom: 12px; }
+.chart-title { font-size: 1rem; font-weight: 800; color: var(--text); position: relative; padding-left: 12px; }
+.chart-title::before {
+  content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 4px;
+  border-radius: 4px; background: var(--primary);
+}
+
+/* Bar chart (drawn by analytics.js): gridlines + gradient bars */
+#anBars > div:first-child {
+  background-image: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), #e8edf2 calc(25% - 1px), #e8edf2 25%);
+  border-radius: 8px;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+#anBars div[style*="border-radius:6px 6px 0 0"] {
+  background: linear-gradient(180deg, #3b9ad9, var(--primary)) !important;
+  border-radius: 8px 8px 0 0 !important;
+  box-shadow: 0 2px 6px rgba(10, 106, 168, 0.25);
+}
+
+/* Detail rows (per class / per student) */
+#anDetail { gap: 10px; }
+#anDetail .attendance-item {
+  position: relative;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 12px 18px;
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  box-shadow: none;
+  background: #fbfcfe;
+  overflow: hidden;
+}
+#anDetail .attendance-item::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--primary);
+}
+#anDetail .attendance-item-code { font-size: 1rem; font-weight: 800; color: var(--primary); }
+#anDetail .attendance-item-name { font-size: 0.875rem; font-weight: 600; color: var(--text); margin-bottom: 2px; }
+#anDetail .attendance-item .badge { font-size: 0.8125rem; padding: 6px 12px; flex-shrink: 0; }
+
+/* ============================================================
+   SCHEDULE
+   ============================================================ */
+
+/* Week navigation row */
+#prevWeekBtn, #nextWeekBtn {
+  width: 40px; height: 40px;
+  background: var(--bg);
+  border: 1px solid var(--card-border);
+  border-radius: 50%;
+  color: var(--primary);
+  box-shadow: var(--card-shadow);
+}
+#weekLabel {
+  background: var(--bg);
+  border: 1.5px solid #cfe0ee;
+  color: var(--primary);
+  font-weight: 800;
+  box-shadow: var(--card-shadow);
+}
+
+/* Week strip: white card, 7 even columns */
+.week-strip {
+  background: var(--bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  padding: 10px 6px;
+  gap: 2px;
+  box-shadow: var(--card-shadow);
+  margin-bottom: 8px;
+}
+.week-day {
+  min-width: 0;
+  padding: 10px 2px 8px;
+  border-radius: 14px;
+  gap: 5px;
+}
+.week-day-name { font-size: 0.6875rem; letter-spacing: .03em; }
+.week-day-num  { font-size: 1.0625rem; font-weight: 800; }
+.week-dot { width: 6px; height: 6px; }
+.week-day.has-events:not(.today) .week-dot { background: var(--primary); }
+
+/* Today = solid blue */
+.week-day.today {
+  background: linear-gradient(180deg, #1380c4, var(--primary));
+  box-shadow: 0 4px 10px rgba(10, 106, 168, 0.3);
+}
+/* Selected (not today): the code adds an inline outline; turn it into a soft filled chip */
+.week-day[style*="outline"] {
+  outline: none !important;
+  background: var(--primary-light);
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.week-day[style*="outline"] .week-day-num { color: var(--primary); }
+
+/* Day heading */
+.section-header { align-items: baseline; }
+.section-title { font-size: 1.125rem; font-weight: 800; }
+#dayDate { font-weight: 700; color: var(--primary); font-size: 0.8125rem; }
+
+/* Lecture cards */
+.lecture-item {
+  position: relative;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 14px 14px 18px;
+  background: var(--bg);
+  border: 1px solid var(--card-border);
+  border-radius: 18px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+.lecture-item::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px;
+  background: var(--primary);
+}
+.lecture-time-range { font-size: 1rem; font-weight: 800; color: var(--text); }
+.lecture-course-link { font-size: 0.9375rem; font-weight: 700; color: var(--primary); margin-top: 2px; }
+.lecture-room-label { font-size: 0.8125rem; margin-top: 3px; }
+.lecture-item .btn-sm { border-radius: 12px; padding: 9px 16px; font-size: 0.8125rem; }
+
+.in-progress-badge {
+  background: var(--success-light);
+  color: #15803d;
+  border: 1px solid #bbf0cf;
+  font-weight: 800;
+  padding: 3px 9px;
+}
+.lecture-item:has(.in-progress-badge)::before { background: var(--success); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
