@@ -67,7 +67,8 @@ var AnalyticsScreen = {
   _loadRoom: async function(roomId) {
     var self = this;
     if (!this._att[roomId]) {
-      var a = await db.collection(Collections.ATTENDANCE).where('roomId', '==', roomId).get();
+      var an_uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+      var a = await db.collection(Collections.ATTENDANCE).where('roomId', '==', roomId).where('lecturerId', '==', an_uid).get();
       this._att[roomId] = a.docs.map(function(d) { return d.data(); });
     }
     if (!this._enrolled[roomId]) {
