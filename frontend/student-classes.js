@@ -199,15 +199,19 @@ var StudentClassesPage = {
 
     var unsub = db.collection(Collections.ATTENDANCE)
       .where('studentId', '==', uid)
-      .where('joinedAt', '>=', thirtyDaysAgo)
-      .orderBy('joinedAt', 'desc')
-      .limit(50)
       .onSnapshot(function(attendanceSnap) {
 
         var seen = {};
         var roomPromises = [];
 
-        attendanceSnap.docs.forEach(function(doc) {
+        // Newest first, last 30 days, at most 50 (done here so no Firestore index is required)
+        var ms = function(d) { var t = d.data().joinedAt; return t && t.toMillis ? t.toMillis() : 0; };
+        var recentDocs = attendanceSnap.docs
+          .filter(function(d) { return ms(d) >= thirtyDaysAgo.getTime(); })
+          .sort(function(a, b) { return ms(b) - ms(a); })
+          .slice(0, 50);
+
+        recentDocs.forEach(function(doc) {
           var roomId = doc.data().roomId;
           if (!roomId || seen[roomId]) return;
           seen[roomId] = true;
