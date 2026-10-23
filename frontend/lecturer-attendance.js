@@ -80,8 +80,11 @@ var LecturerAttendance = {
     this.records = [];
     document.getElementById('attendanceList').innerHTML = '<div class="empty-state"><p>Loading...</p></div>';
 
-    // Single equality filter only, so no Firestore index is needed. Sorting happens here.
-    this._unsub = db.collection(Collections.ATTENDANCE).where('roomId', '==', roomId)
+    // Equality filters only, so no Firestore index is needed. Sorting happens here.
+    var lecturerUid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    this._unsub = db.collection(Collections.ATTENDANCE)
+      .where('roomId', '==', roomId)
+      .where('lecturerId', '==', lecturerUid)   // required by the security rules
       .onSnapshot(function(snap) {
         self.records = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); });
         self._enrichAndRender();
