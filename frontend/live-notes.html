@@ -1,6 +1,18 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script
+  src="https://js-de.sentry-cdn.com/69304e89280d5105b2a8993cc7c096a6.min.js"
+  crossorigin="anonymous"
+></script>
+<script>
+  window.sentryOnLoad = function () {
+    Sentry.init({
+      tracesSampleRate: 0,
+      ignoreErrors: ["ResizeObserver loop"]
+    });
+  };
+</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Live Notes — LectureCast</title>
