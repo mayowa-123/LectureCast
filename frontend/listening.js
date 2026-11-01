@@ -20,6 +20,20 @@ function lcEscape(s) {
   });
 }
 
+// ── Timeout helper: a step that hangs now fails after `ms` instead of waiting forever ──
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise(function(_, reject) {
+      setTimeout(function() { reject(new Error(label + ' timed out')); }, ms);
+    })
+  ]);
+}
+
+// ── Safe Sentry helpers: never break the app, even if Sentry fails to load ──
+function track(msg) { try { window.Sentry && Sentry.addBreadcrumb({ message: msg }); } catch (e) {} }
+function report(err) { try { window.Sentry && Sentry.captureException(err); } catch (e) {} }
+
 var ListeningScreen = {
   roomId:    null,
   roomData:  null,
@@ -28,6 +42,7 @@ var ListeningScreen = {
   _isLecturer: false,
   _unsubAttendance: null,
   _isListening: false,
+  _connecting: false,
 
   init: async function() {
     // Opened inside the overlay while a class is already playing? Hand it to the page that holds the audio.
@@ -85,7 +100,13 @@ var ListeningScreen = {
     var hasClassLocation = typeof this.roomData.roomLat === 'number' && typeof this.roomData.roomLng === 'number';
     if (!this._isLecturer && hasClassLocation) {
       Toast.info('Checking your location...');
-      var prox = await LocationService.checkProximity(this.roomData.roomLat, this.roomData.roomLng, LocationService.GEOFENCE_KM);
+      var prox = await withTimeout(
+        LocationService.checkProximity(this.roomData.roomLat, this.roomData.roomLng, LocationService.GEOFENCE_KM),
+        10000, 'Location check'
+      ).catch(function(e) {
+        report(e);
+        return { allowed: false, message: 'Could not get your location. Turn on GPS and try again.' };
+      });
       if (!prox.allowed) {
         Toast.error(prox.message || 'You must be at the class location to join.');
         setTimeout(function() { window.location.href = 'student-dashboard.html'; }, 2500);
@@ -126,9 +147,22 @@ var ListeningScreen = {
   },
 
   _startListening: async function() {
+    var self = this;
+    if (self._connecting) return;
+    self._connecting = true;
+
+    var btn = document.getElementById('startListeningBtn');
+    var oldHTML = btn ? btn.innerHTML : '';
+    function reset() {
+      self._connecting = false;
+      if (btn) { btn.disabled = false; btn.innerHTML = oldHTML; }
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'Connecting...'; }
+    track('listen: tapped');
+
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
-    if (!uid) { Toast.error('Please sign in first.'); return; }
-    
+    if (!uid) { Toast.error('Please sign in first.'); reset(); return; }
+
     // ✅ FIX: Pre-create audio element on user interaction (unlocks autoplay)
     console.log('[Listening] User clicked Start Listening - initializing audio');
     if (window.Listener && window.Listener.initAudioElement) {
@@ -137,24 +171,38 @@ var ListeningScreen = {
 
     // The audio engine is chosen when the lecturer starts the class, so only join one that is on air
     try {
-      var liveSnap = await rtdb.ref(RTPaths.room(this.roomId) + '/isLive').once('value');
+      track('listen: checking isLive');
+      var liveSnap = await withTimeout(
+        rtdb.ref(RTPaths.room(self.roomId) + '/isLive').once('value'),
+        8000, 'Live check'
+      );
       if (liveSnap.val() !== true) {
         Toast.warning('This class is not live yet. Please wait for the lecturer to start it.');
+        reset();
         return;
       }
-    } catch (e) { /* if this check fails, let the join below report the real problem */ }
+    } catch (e) {
+      // if this check fails, let the join below report the real problem
+      report(e);
+    }
 
     try {
       console.log('[Listening] Joining WebRTC room...');
-      await Listener.join(this.roomId, uid);
-      this._isListening = true;
-      if (window.LectureCastHost) LectureCastHost.start(this.roomData || {}, this.roomId);
-      var btn = document.getElementById('startListeningBtn');
+      track('listen: joining');
+      await withTimeout(Listener.join(self.roomId, uid), 20000, 'Audio connection');
+      track('listen: joined');
+      self._isListening = true;
+      self._connecting = false;
+      if (window.LectureCastHost) LectureCastHost.start(self.roomData || {}, self.roomId);
       if (btn) btn.classList.add('hidden');
       Toast.success('Connected! Audio will start automatically.');
     } catch(err) {
-      Toast.error('Could not connect: ' + (err.message || 'Check your connection.'));
+      report(err);
       console.error('[Listening] Error:', err);
+      // Clean up a half-finished connection so the next tap starts fresh
+      try { Promise.resolve(Listener.leave()).catch(function() {}); } catch (e) {}
+      reset();
+      Toast.error('Could not connect: ' + (err.message || 'Check your connection.'));
     }
   },
 
