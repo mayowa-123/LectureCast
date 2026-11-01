@@ -27,25 +27,59 @@
     return e;
   }
 
+  // ── Timeout helper: a step that hangs now fails after `ms` instead of waiting forever ──
+  function lcTimeout(promise, ms, label) {
+    return Promise.race([
+      promise,
+      new Promise(function (_, reject) {
+        setTimeout(function () { reject(new Error(label + ' timed out')); }, ms);
+      })
+    ]);
+  }
+
+  // ── Safe Sentry helpers: never break the app, even if Sentry fails to load ──
+  function lcTrack(msg) { try { window.Sentry && Sentry.addBreadcrumb({ message: msg }); } catch (e) {} }
+  function lcReport(err) { try { window.Sentry && Sentry.captureException(err); } catch (e) {} }
+
   /** Ask our server for a pass into the class (see backend/api/livekit.py). */
   async function fetchToken(roomId, extra) {
     var user = auth.currentUser;
     if (!user) throw engineError('unauthorized', 'Please sign in again.', 401);
 
-    var idToken = await user.getIdToken();
+    var idToken;
+    try {
+      idToken = await lcTimeout(user.getIdToken(), 10000, 'Sign-in check');
+    } catch (e) {
+      lcReport(e);
+      throw engineError('network', 'Could not verify your sign-in. Check your connection.', 0);
+    }
+
+    // Give up on the server after 15 seconds instead of waiting forever
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 15000);
     var res;
     try {
+      lcTrack('audio: requesting token');
       res = await fetch('/api/livekit/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
-        body: JSON.stringify(Object.assign({ roomId: roomId }, extra || {}))
+        body: JSON.stringify(Object.assign({ roomId: roomId }, extra || {})),
+        signal: ctrl.signal
       });
     } catch (e) {
-      throw engineError('network', 'Could not reach the audio server.', 0);
+      clearTimeout(timer);
+      lcReport(e);
+      throw engineError(
+        'network',
+        ctrl.signal.aborted ? 'The audio server took too long to answer.' : 'Could not reach the audio server.',
+        0
+      );
     }
 
     var data = {};
     try { data = await res.json(); } catch (e) {}
+    clearTimeout(timer);
+    lcTrack('audio: token response ' + res.status);
     if (!res.ok) throw engineError(data.error || 'failed', data.message || ('Audio server error (' + res.status + ').'), res.status);
     return data;
   }
@@ -82,6 +116,7 @@
           if (err.code === 'mic_denied') throw err;
           // Anything else: the class must still go live, so use the older engine
           console.warn('[Audio] Media server failed, using direct mode:', err);
+          lcReport(err);
           this.fallbackReason = err.message || 'unknown problem';
           await this._abandonLiveKit();
         }
@@ -119,10 +154,13 @@
       });
 
       try {
+        lcTrack('audio: lecturer connecting to livekit');
         await room.connect(info.url, info.token);
+        lcTrack('audio: lecturer connected');
       } catch (e) {
         this._room = null;
         console.error('[Audio] Could not connect to the media server:', e);
+        lcReport(e);
         throw new Error('Could not connect to the audio server. Check your internet and try again.');
       }
 
@@ -226,8 +264,13 @@
       this.initAudioElement();
 
       // Follow the engine the lecturer started the class with
-      var snap = await rtdb.ref(RTPaths.room(roomId) + '/audioEngine').once('value');
+      lcTrack('audio: reading engine');
+      var snap = await lcTimeout(
+        rtdb.ref(RTPaths.room(roomId) + '/audioEngine').once('value'),
+        8000, 'Class info'
+      );
       this.engine = snap.val() === 'livekit' ? 'livekit' : 'mesh';
+      lcTrack('audio: engine is ' + this.engine);
 
       if (this.engine === 'mesh') {
         window.MeshListener.remoteAudio = this.remoteAudio;   // share the element we created on the tap
@@ -253,14 +296,15 @@
       var LK = window.LivekitClient;
       var setStatus = function (t) { var el = document.getElementById('connectionStatus'); if (el) el.textContent = t; };
 
-      // Presence: the lecturer's roster and student counts read these
+      // Presence: the lecturer's roster and student counts read these.
+      // Only the roster needs them, so the student never waits for these writes.
       var data = { uid: uid, role: 'student', joinedAt: rtdbTimestamp(), online: true };
       this._studentsRef = rtdb.ref(RTPaths.roomStudents(roomId) + '/' + uid);
-      await this._studentsRef.set(data);
-      this._studentsRef.onDisconnect().remove();
+      this._studentsRef.set(data).catch(function (e) { console.warn('[Audio] Presence write failed:', e); });
+      this._studentsRef.onDisconnect().remove().catch(function () {});
       this._presenceRef = rtdb.ref(RTPaths.studentPresence(roomId, uid));
-      await this._presenceRef.set(data);
-      this._presenceRef.onDisconnect().remove();
+      this._presenceRef.set(data).catch(function (e) { console.warn('[Audio] Presence write failed:', e); });
+      this._presenceRef.onDisconnect().remove().catch(function () {});
 
       var room = new LK.Room({ adaptiveStream: false, dynacast: false });
       this._room = room;
@@ -290,9 +334,12 @@
       });
 
       try {
+        lcTrack('audio: student connecting to livekit');
         await room.connect(info.url, info.token, { autoSubscribe: true });
+        lcTrack('audio: student connected');
       } catch (e) {
         console.error('[Audio] Could not connect to the media server:', e);
+        lcReport(e);
         await this._cleanupLiveKit();
         throw new Error('Could not connect to the class audio. Check your internet and try again.');
       }
