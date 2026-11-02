@@ -31,6 +31,12 @@ window._lcDb      = firebase.firestore();
 window._lcRtdb    = firebase.database();
 window._lcStorage = firebase.storage();
 
+// ── Connection fix for weak mobile networks ───────────────────
+// Lets Firestore switch to long-polling when its normal connection
+// stalls. Must run before any other Firestore call, including
+// enablePersistence below.
+window._lcDb.settings({ experimentalAutoDetectLongPolling: true, merge: true });
+
 // ── Durable browser persistence ───────────────────────────────
 // Firestore keeps synchronized data available across reloads and brief
 // connection loss. The IndexedDB outbox handles actions that must replay.
