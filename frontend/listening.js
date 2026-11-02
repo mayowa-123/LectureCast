@@ -55,6 +55,7 @@ var ListeningScreen = {
     }
 
     if (window.ScreenAwake) ScreenAwake.enableIfPreferred();
+    this._showLoading();
     var params = new URLSearchParams(window.location.search);
     this.roomId = params.get('roomId') || params.get('id') || params.get('code');
     if (!this.roomId) { window.location.href = 'student-dashboard.html'; return; }
@@ -64,7 +65,15 @@ var ListeningScreen = {
 
     if (this.roomId.length === 6) {
       console.log('[Listening] Resolving code:', this.roomId);
-      var room = await RoomsModule.findRoomByCode(this.roomId);
+      var room;
+      try {
+        room = await withTimeout(RoomsModule.findRoomByCode(this.roomId), 15000, 'Room lookup');
+      } catch (e) {
+        report(e);
+        Toast.error('Slow connection. Could not load the class. Please try again.');
+        setTimeout(function() { window.location.href = 'student-dashboard.html'; }, 2500);
+        return;
+      }
       if (!room) { 
         Toast.error('Room code not found.'); 
         window.location.href = 'student-dashboard.html'; 
@@ -75,7 +84,7 @@ var ListeningScreen = {
       console.log('[Listening] ✅ Code resolved to room:', this.roomId);
     } else {
       try {
-        var snap = await db.collection(Collections.ROOMS).doc(this.roomId).get();
+        var snap = await withTimeout(db.collection(Collections.ROOMS).doc(this.roomId).get(), 15000, 'Room load');
         if (!snap.exists) { 
           Toast.error('Room not found.'); 
           window.location.href = 'student-dashboard.html'; 
@@ -94,6 +103,7 @@ var ListeningScreen = {
     // Check if current user is the lecturer
     this._isLecturer = (this.roomData.lecturerId === uid);
     console.log('[Listening] Is lecturer:', this._isLecturer);
+    this._paintHeader();
 
     // Geofence is enforced HERE so every way into a class (room code, class list, direct link) is covered.
     this._geo = { verified: false, distanceKm: null };
@@ -127,7 +137,22 @@ var ListeningScreen = {
     }
   },
 
-  _updateUI: function() {
+  // Replace the page's sample text with a loading state until the real class loads
+  _showLoading: function() {
+    var s = function(id, v) { var e = document.getElementById(id); if (e) e.textContent = v; };
+    s('barCourseCode',        'Loading...');
+    s('barCourseName',        '');
+    s('lecturerName',         '...');
+    s('universityBreadcrumb', '');
+    s('roomCodeDisplay',      '------');
+    s('listeningLabel',       'CONNECTING');
+    s('studentsOnline',       '-');
+    s('latencyValue',         '-');
+    s('connectionStatus',     'Not connected');
+  },
+
+  // Text only, safe to call early
+  _paintHeader: function() {
     var r = this.roomData || {};
     var s = function(id, v) { var e = document.getElementById(id); if(e) e.textContent = v; };
     s('barCourseCode',         r.courseCode  || '');
@@ -136,6 +161,11 @@ var ListeningScreen = {
     s('universityBreadcrumb',  [r.university, r.faculty, r.department].filter(Boolean).join(' · '));
     s('roomCodeDisplay',       r.code || '');
     document.title = (r.courseCode || '') + ' — Listening';
+  },
+
+  _updateUI: function() {
+    var r = this.roomData || {};
+    this._paintHeader();
 
     sessionStorage.setItem('lc_active_room', JSON.stringify({
       id:          this.roomId,
