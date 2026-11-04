@@ -174,6 +174,7 @@ var ListeningScreen = {
       courseTitle: r.courseTitle,
       lecturerName: r.lecturerName || 'Lecturer',
     }));
+    if (window.initDeskPanels) window.initDeskPanels(this.roomId);
   },
 
   _startListening: async function() {
