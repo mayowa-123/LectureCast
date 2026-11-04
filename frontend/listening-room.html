@@ -29,7 +29,7 @@
   <link rel="stylesheet" href="offline.css">
   <link rel="manifest" href="manifest.json">
 </head>
-<body>
+<body class="listening-page">
 
 <div class="app-page" id="appPage">
 
@@ -238,6 +238,18 @@
     </div>
 
   </main>
+
+  <!-- Desktop only: Q&A and Notes side by side (hidden on phones/tablets) -->
+  <aside class="desk-panels" id="deskPanels" aria-label="Live Q&A and Notes">
+    <section class="desk-panel">
+      <div class="desk-panel-title">Live Q&amp;A</div>
+      <iframe id="deskQaFrame" title="Live Q&A" loading="lazy"></iframe>
+    </section>
+    <section class="desk-panel">
+      <div class="desk-panel-title">Live Notes</div>
+      <iframe id="deskNotesFrame" title="Live Notes" loading="lazy"></iframe>
+    </section>
+  </aside>
   <!-- 
   ADD THIS TO listening-room.html
   This is the attendance panel that shows current students in class
@@ -332,5 +344,17 @@
 
   <script src="offline-store.js"></script>
   <script src="offline-ui.js"></script>
+<script>
+  // Load the Q&A / Notes panels on wide screens only, once the real room id is known.
+  window.initDeskPanels = function (roomId) {
+    try {
+      if (!roomId || !window.matchMedia('(min-width: 1200px)').matches) return;
+      var qa = document.getElementById('deskQaFrame');
+      var nt = document.getElementById('deskNotesFrame');
+      if (qa && !qa.src) qa.src = 'live-qa.html?id=' + encodeURIComponent(roomId) + '&embed=1';
+      if (nt && !nt.src) nt.src = 'live-notes.html?id=' + encodeURIComponent(roomId) + '&embed=1';
+    } catch (e) {}
+  };
+</script>
 </body>
 </html>
