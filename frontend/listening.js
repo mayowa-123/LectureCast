@@ -45,6 +45,7 @@ var ListeningScreen = {
   _connecting: false,
 
   init: async function() {
+    if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
     // Opened inside the overlay while a class is already playing? Hand it to the page that holds the audio.
     if (window.self !== window.top) {
       try {
