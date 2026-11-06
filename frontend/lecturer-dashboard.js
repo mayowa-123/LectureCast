@@ -18,6 +18,7 @@ var LecturerDashboard = {
   _unsubRooms: null,
 
   init: function() {
+    if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
     var self = this;
 
     // Redirect if not a lecturer
