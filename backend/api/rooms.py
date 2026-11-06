@@ -3,7 +3,14 @@
 # Room management endpoints
 # ============================================================
 
+import logging
+import os
+import time
+from datetime import datetime, timezone
+
+import requests
 from flask import Blueprint, request
+from jose import jwt
 from backend.services.firebase import get_firestore, get_realtime_db
 from backend.utils.helpers import (
     success_response, error_response,
@@ -13,6 +20,7 @@ from backend.utils.helpers import (
 )
 
 rooms_bp = Blueprint('rooms', __name__)
+logger = logging.getLogger(__name__)
 
 
 # ── POST /api/rooms/create ────────────────────────────────
@@ -138,6 +146,9 @@ def get_live_rooms():
     """
     try:
         db = get_firestore()
+
+        # End any ghost rooms first so students never see them
+        _sweep_stale_rooms(db, get_realtime_db())
 
         # Start with live rooms only
         query = db.collection('rooms').where('status', '==', 'live')
@@ -509,3 +520,179 @@ def get_room(room_id):
 
     except Exception as e:
         return error_response(f'Could not get room: {str(e)}', 500)
+
+
+# ============================================================
+# GHOST ROOM CLEANUP
+# A room is "live" only while the lecturer's page keeps sending
+# a heartbeat. If the lecturer swipes the app away, loses network
+# or forgets to tap End, the room is ended automatically and the
+# LiveKit room is deleted so it stops using audio minutes.
+# ============================================================
+
+HEARTBEAT_TIMEOUT_S = int(os.environ.get('ROOM_HEARTBEAT_TIMEOUT_S', 5 * 60))   # lecturer gone
+EMPTY_TIMEOUT_S     = int(os.environ.get('ROOM_EMPTY_TIMEOUT_S', 30 * 60))      # no students
+MAX_LIVE_S          = int(os.environ.get('ROOM_MAX_LIVE_S', 4 * 60 * 60))       # hard cap
+LEGACY_GRACE_S      = 30 * 60   # rooms started before heartbeats existed
+SWEEP_MIN_GAP_S     = 20
+
+_last_sweep = {'at': 0.0}
+
+END_MESSAGES = {
+    'lecturer_gone': 'Lecturer disconnected',
+    'no_students':   'No students joined for 30 minutes',
+    'max_duration':  'Reached the 4 hour limit',
+}
+
+
+def _to_dt(value):
+    """Firestore timestamp, datetime or ISO string -> timezone-aware UTC datetime."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except ValueError:
+            return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return None
+
+
+def _stale_reason(room, now):
+    """Return why a live room should be ended, or None if it is healthy."""
+    started   = _to_dt(room.get('startedAt')) or _to_dt(room.get('startTime'))
+    heartbeat = _to_dt(room.get('lastHeartbeat'))
+
+    if started and (now - started).total_seconds() > MAX_LIVE_S:
+        return 'max_duration'
+
+    ref = heartbeat or started or _to_dt(room.get('updatedAt'))
+    if ref is None:
+        return 'lecturer_gone'
+    limit = HEARTBEAT_TIMEOUT_S if heartbeat else LEGACY_GRACE_S
+    if (now - ref).total_seconds() > limit:
+        return 'lecturer_gone'
+
+    if heartbeat:
+        last_student = _to_dt(room.get('lastStudentAt')) or started
+        if last_student and (now - last_student).total_seconds() > EMPTY_TIMEOUT_S:
+            return 'no_students'
+    return None
+
+
+def _delete_livekit_room(room_id):
+    """Close the LiveKit room (kicks everyone). Best effort, never raises."""
+    try:
+        api_key    = os.environ.get('LIVEKIT_API_KEY')
+        api_secret = os.environ.get('LIVEKIT_API_SECRET')
+        url        = os.environ.get('LIVEKIT_URL', '')
+        if not (api_key and api_secret and url):
+            return
+        http_url = url.replace('wss://', 'https://').replace('ws://', 'http://').rstrip('/')
+        now = int(time.time())
+        token = jwt.encode(
+            {'iss': api_key, 'nbf': now - 10, 'exp': now + 60,
+             'video': {'roomCreate': True}},
+            api_secret, algorithm='HS256')
+        requests.post(
+            http_url + '/twirp/livekit.RoomService/DeleteRoom',
+            headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+            json={'room': 'room-' + room_id},
+            timeout=4)
+    except Exception as e:
+        logger.warning('LiveKit room delete failed for %s: %s', room_id, e)
+
+
+def _end_stale_room(db, rtdb, room_id, room, reason, now):
+    """Mark one room ended (only if it is still live) and close its LiveKit room."""
+    from firebase_admin import firestore as fb_firestore
+
+    room_ref = db.collection('rooms').document(room_id)
+    started   = _to_dt(room.get('startedAt')) or _to_dt(room.get('startTime'))
+    heartbeat = _to_dt(room.get('lastHeartbeat'))
+    end_at    = heartbeat or now
+    duration  = int((end_at - started).total_seconds()) if started else 0
+    duration  = max(duration, 0)
+    peak      = room.get('peakStudents', 0) or 0
+
+    @fb_firestore.transactional
+    def _txn(txn):
+        snap = room_ref.get(transaction=txn)
+        if not snap.exists or snap.to_dict().get('status') != 'live':
+            return False
+        txn.update(room_ref, {
+            'status':    'ended',
+            'endedAt':   now_timestamp(),
+            'updatedAt': now_timestamp(),
+            'endReason': reason,
+            'lastSession': {
+                'peakStudents':    peak,
+                'durationSeconds': duration,
+                'avgAttendance':   0,
+                'duration':        format_duration(duration),
+            },
+        })
+        return True
+
+    if not _txn(db.transaction()):
+        return False   # someone else (the lecturer) already ended it
+
+    try:
+        rtdb.child(f'rooms/{room_id}').update({
+            'isLive': False, 'status': 'ended',
+            'endedAt': now_timestamp(), 'endReason': reason,
+        })
+    except Exception as e:
+        logger.warning('RTDB update failed for %s: %s', room_id, e)
+
+    try:
+        db.collection('analytics').add({
+            'lecturerId':      room.get('lecturerId'),
+            'roomId':          room_id,
+            'courseCode':      room.get('courseCode'),
+            'courseTitle':     room.get('courseTitle'),
+            'university':      room.get('university'),
+            'faculty':         room.get('faculty'),
+            'department':      room.get('department'),
+            'peakStudents':    peak,
+            'durationSeconds': duration,
+            'duration':        format_duration(duration),
+            'date':            now_timestamp(),
+            'autoEnded':       True,
+            'endReason':       reason,
+        })
+    except Exception as e:
+        logger.warning('Analytics save failed for %s: %s', room_id, e)
+
+    _delete_livekit_room(room_id)
+    logger.info('Auto-ended room %s (%s)', room_id, reason)
+    return True
+
+
+def _sweep_stale_rooms(db, rtdb, force=False):
+    """End every live room that has gone stale. Returns how many were ended."""
+    if not force and time.time() - _last_sweep['at'] < SWEEP_MIN_GAP_S:
+        return 0
+    _last_sweep['at'] = time.time()
+
+    now = datetime.now(timezone.utc)
+    ended = 0
+    for doc in db.collection('rooms').where('status', '==', 'live').stream():
+        room = doc.to_dict()
+        reason = _stale_reason(room, now)
+        if reason and _end_stale_room(db, rtdb, doc.id, room, reason, now):
+            ended += 1
+    return ended
+
+
+# ── POST /api/rooms/sweep ─────────────────────────────────
+@rooms_bp.route('/sweep', methods=['POST'])
+@require_auth
+def sweep_rooms():
+    """Any signed-in page can call this; it ends ghost rooms (safe to call often)."""
+    try:
+        ended = _sweep_stale_rooms(get_firestore(), get_realtime_db())
+        return success_response(data={'ended': ended})
+    except Exception as e:
+        return error_response(f'Sweep failed: {str(e)}', 500)
