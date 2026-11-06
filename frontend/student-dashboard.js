@@ -24,6 +24,7 @@ var StudentDashboard = {
   _selectedDepartment: null,
 
   init: function() {
+    if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
     StudentDashboard._ensureMatricNumber();
     StudentDashboard._handleJoinParam();
     var role = _currentUser ? _currentUser.role : null;
