@@ -215,6 +215,7 @@ var BroadcastScreen = {
       await Broadcaster.start(this.roomId);
       await RoomsModule.startBroadcast(this.roomId);
       this.startTime = Date.now();
+      this._startGuard();
       
       // Initialize AI Speech-to-Text with the same stream to avoid mic contention
       if (typeof speechToText !== 'undefined') {
@@ -303,6 +304,7 @@ var BroadcastScreen = {
       var confirmEl = document.getElementById('confirmStudentCount');
       if (countEl)   countEl.textContent   = count;
       if (confirmEl) confirmEl.textContent = count;
+      self._studentCount = count;
       if (count > self.peakStudents) self.peakStudents = count;
     });
     this._listeners.push({ ref: ref, event: 'value' });
@@ -708,8 +710,115 @@ var BroadcastScreen = {
     }
   },
 
+  /* ============================================================
+     GHOST-ROOM GUARD
+     - Sends a heartbeat every 30s so the server knows we are alive.
+       If it stops for 5 minutes the server ends the class and closes
+       the audio room (saves LiveKit minutes).
+     - With no students for 25 minutes, asks "Still teaching?".
+       No answer by 30 minutes: the class ends automatically.
+     ============================================================ */
+  _studentCount: 0,
+  _lastStudentMs: 0,
+  _warned: false,
+  _stopping: false,
+  _guardTimer: null,
+  _guardUnsub: null,
+  _guardVis: null,
+
+  _startGuard: function() {
+    var self = this;
+    var ref = db.collection(Collections.ROOMS).doc(this.roomId);
+    this._lastStudentMs = Date.now();
+    this._warned = false;
+
+    var beat = function() {
+      if (self._stopping) return;
+      var count = self._studentCount || 0;
+      var data = {
+        lastHeartbeat: serverTimestamp(),
+        studentCount:  count,
+        peakStudents:  self.peakStudents || 0,
+      };
+      if (count > 0) {
+        self._lastStudentMs = Date.now();
+        self._warned = false;
+        data.lastStudentAt = serverTimestamp();
+        var bar = document.getElementById('stillTeachingBar');
+        if (bar) bar.remove();
+      }
+      ref.update(data).catch(function(e) { console.warn('[Guard] heartbeat failed:', e); });
+
+      var idleMin = (Date.now() - self._lastStudentMs) / 60000;
+      if (idleMin >= 25 && !self._warned) {
+        self._warned = true;
+        self._showStillTeaching(ref);
+      }
+    };
+
+    this._guardBeat = beat;
+    beat();
+    this._guardTimer = setInterval(beat, 30000);
+    this._guardVis = function() { if (!document.hidden) beat(); };
+    document.addEventListener('visibilitychange', this._guardVis);
+
+    // If the server ended this class (we were offline too long), shut down cleanly
+    this._guardUnsub = ref.onSnapshot(function(snap) {
+      var d = snap.data();
+      if (d && d.status === 'ended' && !self._stopping) self._onServerEnded(d.endReason);
+    }, function() {});
+  },
+
+  _stopGuard: function() {
+    if (this._guardTimer) { clearInterval(this._guardTimer); this._guardTimer = null; }
+    if (this._guardUnsub) { try { this._guardUnsub(); } catch(e) {} this._guardUnsub = null; }
+    if (this._guardVis) { document.removeEventListener('visibilitychange', this._guardVis); this._guardVis = null; }
+    var bar = document.getElementById('stillTeachingBar');
+    if (bar) bar.remove();
+  },
+
+  _showStillTeaching: function(ref) {
+    var self = this;
+    if (document.getElementById('stillTeachingBar')) return;
+    var bar = document.createElement('div');
+    bar.id = 'stillTeachingBar';
+    bar.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:9999;' +
+      'background:#fff8e1;border:1px solid #f0c36d;border-radius:12px;padding:12px 14px;' +
+      'box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:.9rem;color:#5a4300;' +
+      'display:flex;gap:12px;align-items:center;justify-content:space-between;';
+    bar.innerHTML = '<span><b>Still teaching?</b> No students for 25 minutes. ' +
+      'This class ends automatically in 5 minutes.</span>' +
+      '<button id="keepClassBtn" style="flex:none;border:0;border-radius:8px;padding:8px 12px;' +
+      'background:#0a6aa8;color:#fff;font-weight:600;cursor:pointer;">Keep open</button>';
+    document.body.appendChild(bar);
+    if (navigator.vibrate) { try { navigator.vibrate([200, 100, 200]); } catch(e) {} }
+    document.getElementById('keepClassBtn').addEventListener('click', function() {
+      self._lastStudentMs = Date.now();
+      self._warned = false;
+      ref.update({ lastStudentAt: serverTimestamp() }).catch(function() {});
+      bar.remove();
+    });
+  },
+
+  _onServerEnded: async function(reason) {
+    this._stopping = true;
+    this._stopGuard();
+    var msg = reason === 'no_students'
+      ? 'Class ended: no students joined for 30 minutes.'
+      : reason === 'max_duration'
+        ? 'Class ended: the 4 hour limit was reached.'
+        : 'Class ended automatically because your connection was lost.';
+    try { if (typeof speechToText !== 'undefined') speechToText.stopListening(); } catch(e) {}
+    try { await Broadcaster.stop(); } catch(e) {}
+    try { if (window.LectureCastBroadcastHost) LectureCastBroadcastHost.stop(); } catch(e) {}
+    Toast.error(msg);
+    setTimeout(function() { window.location.href = 'lecturer-dashboard.html'; }, 2500);
+  },
+
   _stopBroadcast: async function() {
     Modal.close('confirmStopModal');
+    this._stopping = true;
+    this._stopGuard();
     var duration = Math.round((Date.now() - (this.startTime || Date.now())) / 1000);
     try {
       // Stop AI Speech-to-Text
@@ -752,6 +861,7 @@ var BroadcastScreen = {
   },
 
   destroy: function() {
+    this._stopGuard();
     this._stopRoster();
     this._listeners.forEach(function(l) { l.ref.off(l.event); });
     this._listeners = [];
