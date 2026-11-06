@@ -483,3 +483,28 @@ var ScheduleUtil = {
   }
 };
 window.ScheduleUtil = ScheduleUtil;
+
+
+/* ============================================================
+   Ghost-room cleanup
+   Asks the server to end classes whose lecturer disappeared
+   (closed the app, lost network, forgot to tap End). Safe to
+   call on any page; it only runs once per page.
+   ============================================================ */
+window.lcSweepStaleRooms = function () {
+  if (window._lcSweepStarted) return;
+  window._lcSweepStarted = true;
+  var run = async function () {
+    try {
+      if (document.hidden || typeof auth === 'undefined' || !auth.currentUser) return;
+      var token = await auth.currentUser.getIdToken();
+      await fetch('/api/rooms/sweep', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token }
+      });
+    } catch (e) { /* best effort, never block the page */ }
+  };
+  setTimeout(run, 2500);
+  setTimeout(run, 9000);
+  setInterval(run, 60000);
+};
