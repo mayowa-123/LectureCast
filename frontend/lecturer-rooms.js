@@ -18,6 +18,7 @@ var LecturerRooms = {
   _editId: null,
 
   init: function() {
+    if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
     var self = this;
     var container = document.getElementById('roomsContainer');
 
