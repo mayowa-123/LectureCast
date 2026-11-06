@@ -136,6 +136,12 @@ var RoomsModule = {
       startedAt: serverTimestamp(),
       startTime: serverTimestamp(), // Added for compatibility with live-now.js
       updatedAt: serverTimestamp(),
+      // Ghost-room guard: the server ends the class if these stop updating
+      lastHeartbeat: serverTimestamp(),
+      lastStudentAt: serverTimestamp(),
+      studentCount:  0,
+      peakStudents:  0,
+      endReason:     null,
     });
     await rtdb.ref(RTPaths.room(roomId)).update({
       isLive:    true,
