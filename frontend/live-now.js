@@ -25,6 +25,7 @@ var LiveNow = {
   _countRefs: [],
 
   init: function() {
+    if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
     try { this.me = JSON.parse(sessionStorage.getItem('lc_demo_user') || 'null') || {}; } catch(e) { this.me = {}; }
 
     // Start with the student's own university if we know it
