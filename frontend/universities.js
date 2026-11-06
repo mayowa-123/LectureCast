@@ -151,14 +151,14 @@ var COMMON_FACULTIES = {
     'Paediatric Nursing',
     'Community Health Nursing',
   ],
-   'Faculty of Computing': [
-      'Computer science',
-      'Software Engineering',
-      'Cyber-Security',
-      'Data-Science and Artificial intelligence',
-      'Information and Communication Technology',
-      'Informatics and Information System',
-   ],
+  'Faculty of Computing': [
+    'Computer Science',
+    'Data Science',
+    'Software Engineering',
+    'Information Systems',
+    'Cyber Security',
+    'Information and Communication Technology',
+  ],
 };
 
 // Helper to pick relevant faculties for a university
@@ -176,7 +176,7 @@ var STANDARD = [
   'Faculty of Arts',
   'Faculty of Social Sciences',
   'Faculty of Law',
-  'Faculty of computing',
+  'Faculty of Computing',
   'Faculty of Education',
   'Faculty of Management Sciences',
   'Faculty of Environmental Sciences',
@@ -472,6 +472,90 @@ window.NIGERIA_UNIVERSITIES = {
 };
 
 // ── Populate functions used in signup and create room forms ───
+
+var LC_OTHER = '__other__';
+
+// Adds a "type it yourself" box next to a dropdown. The typed text becomes
+// the dropdown's value, so the rest of the app reads it exactly like a
+// normal choice (select.value) and needs no other changes.
+function lcAttachCustom(selectEl, placeholder) {
+  if (selectEl._lcBox) {
+    selectEl._lcInput.placeholder = placeholder;
+    return;
+  }
+  var box = document.createElement('div');
+  box.style.cssText = 'display:none;margin-top:8px;';
+  var input = document.createElement('input');
+  input.type = 'text';
+  input.maxLength = 80;
+  input.autocomplete = 'off';
+  input.className = selectEl.className;
+  input.style.width = '100%';
+  input.placeholder = placeholder;
+  var back = document.createElement('button');
+  back.type = 'button';
+  back.textContent = '← Choose from the list instead';
+  back.style.cssText = 'background:none;border:0;padding:8px 0 0;color:#0a6aa8;font-size:.85rem;cursor:pointer;';
+  box.appendChild(input);
+  box.appendChild(back);
+  selectEl.parentNode.insertBefore(box, selectEl.nextSibling);
+  selectEl._lcBox = box;
+  selectEl._lcInput = input;
+
+  function removeCustomOption() {
+    var o = selectEl.querySelector('option[data-custom]');
+    if (o && o.parentNode) o.parentNode.removeChild(o);
+  }
+  function fire() { selectEl.dispatchEvent(new Event('change', { bubbles: true })); }
+
+  selectEl._lcEnter = function() {
+    selectEl.style.display = 'none';
+    box.style.display = 'block';
+    input.focus();
+  };
+  selectEl._lcReset = function() {
+    box.style.display = 'none';
+    selectEl.style.display = '';
+    input.value = '';
+  };
+
+  selectEl.addEventListener('change', function() {
+    if (selectEl.value === LC_OTHER) {
+      selectEl.value = '';
+      selectEl._lcEnter();
+      fire();            // tell the page nothing is chosen yet
+    }
+  });
+
+  input.addEventListener('input', function() {
+    var v = input.value.replace(/\s+/g, ' ').trim();
+    removeCustomOption();
+    if (v) {
+      var opt = document.createElement('option');
+      opt.setAttribute('data-custom', '1');
+      opt.value = v;
+      opt.textContent = v;
+      selectEl.appendChild(opt);
+    }
+    selectEl.value = v;
+    fire();
+  });
+
+  back.addEventListener('click', function() {
+    removeCustomOption();
+    selectEl._lcReset();
+    selectEl.value = '';
+    fire();
+  });
+}
+
+function lcAddOtherOption(selectEl, label) {
+  var opt = document.createElement('option');
+  opt.value = LC_OTHER;
+  opt.textContent = label;
+  selectEl.appendChild(opt);
+}
+
 window.populateUniversities = function(selectEl) {
   selectEl.innerHTML = '<option value="">Select university…</option>';
   var unis = Object.keys(window.NIGERIA_UNIVERSITIES).sort();
@@ -484,28 +568,47 @@ window.populateUniversities = function(selectEl) {
 };
 
 window.populateFaculties = function(uniName, selectEl) {
+  lcAttachCustom(selectEl, 'Type your faculty');
+  selectEl._lcReset();
   selectEl.innerHTML = '<option value="">Select faculty…</option>';
   var uniData = window.NIGERIA_UNIVERSITIES[uniName];
   if (!uniData) { selectEl.disabled = true; return; }
-  Object.keys(uniData.faculties).sort().forEach(function(fac) {
+  var names = Object.keys(uniData.faculties);
+  // Computing is offered at every university
+  if (names.indexOf('Faculty of Computing') === -1) names.push('Faculty of Computing');
+  names.sort().forEach(function(fac) {
     var opt = document.createElement('option');
     opt.value = fac;
     opt.textContent = fac;
     selectEl.appendChild(opt);
   });
+  lcAddOtherOption(selectEl, 'Other (type your faculty)');
   selectEl.disabled = false;
 };
 
 window.populateDepartments = function(uniName, facName, selectEl) {
+  lcAttachCustom(selectEl, 'Type your department');
+  selectEl._lcReset();
   selectEl.innerHTML = '<option value="">Select department…</option>';
   var uniData = window.NIGERIA_UNIVERSITIES[uniName];
-  if (!uniData || !uniData.faculties[facName]) { selectEl.disabled = true; return; }
-  uniData.faculties[facName].sort().forEach(function(dept) {
+  if (!uniData || !facName) { selectEl.disabled = true; return; }
+
+  var depts = uniData.faculties[facName];
+  if (!depts && facName === 'Faculty of Computing') depts = COMMON_FACULTIES['Faculty of Computing'];
+
+  if (!depts) {
+    // The student typed their own faculty, so the department is typed too
+    selectEl.disabled = false;
+    selectEl._lcEnter();
+    return;
+  }
+  depts.slice().sort().forEach(function(dept) {
     var opt = document.createElement('option');
     opt.value = dept;
     opt.textContent = dept;
     selectEl.appendChild(opt);
   });
+  lcAddOtherOption(selectEl, 'Other (type your department)');
   selectEl.disabled = false;
 };
 
