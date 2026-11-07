@@ -4,7 +4,7 @@ from utils.errors import ValidationError
 def validate_transcript(transcript):
     """Validate transcript"""
     if not transcript or not isinstance(transcript, str):
-        raise ValidationError("Transcript must be a non-empty string")
+        raise ValidationError("No lecture speech has been captured yet. Keep speaking for 20-30 seconds, then try again.")
     if len(transcript) < 10:
         raise ValidationError("Transcript not available yet. Please speak more to generate content!")
     if len(transcript) > 50000:
