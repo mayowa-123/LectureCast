@@ -322,8 +322,10 @@
 
     summarizeBtn.addEventListener('click', async () => {
       // Even if local transcript is empty, the backend can now fetch it from Firebase
-      showAiLoading('Summarizing lecture...');
+      showAiLoading('Transcribing what you said...');
       try {
+        if (window.whisperTranscriber) await whisperTranscriber.flush();
+        statusText.textContent = 'Summarizing lecture...';
         const summary = await aiAssistant.summarizeLecture(speechToText.transcript);
         if (!summary) {
           Toast.error('AI could not generate a summary. Try speaking more!');
@@ -345,8 +347,10 @@
 
     notesBtn.addEventListener('click', async () => {
       // Even if local transcript is empty, the backend can now fetch it from Firebase
-      showAiLoading('Generating study notes...');
+      showAiLoading('Transcribing what you said...');
       try {
+        if (window.whisperTranscriber) await whisperTranscriber.flush();
+        statusText.textContent = 'Generating study notes...';
         const title = document.getElementById('barCourseName').textContent || 'Lecture Notes';
         const notes = await aiAssistant.generateNotes(speechToText.transcript, title);
         if (!notes) {
@@ -366,7 +370,7 @@
       if (!question) return;
       
       showAiLoading('AI is thinking...');
-      aiAssistant.askQuestion(question).then(answer => {
+      Promise.resolve(window.whisperTranscriber ? whisperTranscriber.flush() : null).then(() => aiAssistant.askQuestion(question)).then(answer => {
         // answer is already the response object with 'answer', 'confidence', 'sources' fields
         const answerText = answer.answer || 'No answer available';
         const html = `<p>${answerText}</p>` + (answer.sources ? `<p><strong>Sources:</strong> ${answer.sources.join(', ')}</p>` : '');
