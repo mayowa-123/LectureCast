@@ -7,7 +7,7 @@
 (function () {
   var CHUNK_MS = 15000;      // length of each recording piece
   var MIN_BYTES = 2500;      // smaller than this cannot hold speech
-  var SILENCE_RMS = 0.012;   // quieter than this = nobody is talking
+  var SILENCE_RMS = 0.006;   // quieter than this = nobody is talking
   var MAX_QUEUE = 6;         // drop the oldest pieces if the network is slow
 
   function pickMime() {
@@ -34,6 +34,7 @@
     _analyser: null,
     _levelTimer: null,
     _peak: -1,
+    _flushResolve: null,
 
     supported: function () { return !!(window.MediaRecorder && navigator.mediaDevices); },
 
@@ -60,6 +61,31 @@
       try { if (this._ctx) this._ctx.close(); } catch (e) {}
       this._ctx = null;
       console.log('[Whisper] stopped');
+    },
+
+    // Send what has been said so far and wait until its text is ready.
+    // The AI buttons call this, so they never run on an empty transcript.
+    flush: function () {
+      var self = this;
+      return new Promise(function (resolve) {
+        if (!self._running) return resolve();
+        var rec = self._rec;
+        if (rec && rec.state === 'recording') {
+          self._flushResolve = resolve;
+          try { rec.stop(); } catch (e) { self._flushResolve = null; self._drain(resolve); }
+        } else {
+          self._drain(resolve);
+        }
+      });
+    },
+
+    _drain: function (done) {
+      var self = this, waited = 0;
+      (function check() {
+        if ((!self._busy && !self._queue.length) || waited >= 12000) return done();
+        waited += 200;
+        setTimeout(check, 200);
+      })();
     },
 
     _cycle: function () {
@@ -93,6 +119,7 @@
         // skip silence: saves your Groq quota and avoids made-up words
         if (blob.size >= MIN_BYTES && (peak < 0 || peak >= SILENCE_RMS)) self._enqueue(blob);
         if (self._running) self._cycle();
+        if (self._flushResolve) { var done = self._flushResolve; self._flushResolve = null; self._drain(done); }
       };
       rec.onerror = function () { try { rec.stop(); } catch (e) {} };
 
@@ -159,6 +186,9 @@
         } catch (e) {
           this._fails++;
           console.warn('[Whisper] upload failed (' + this._fails + '):', e && e.message);
+          if (this._fails === 3 && typeof Toast !== 'undefined') {
+            try { Toast.error('Live transcription problem: ' + ((e && e.message) || 'unknown')); } catch (x) {}
+          }
         }
       }
       this._busy = false;
