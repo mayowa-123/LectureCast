@@ -21,7 +21,7 @@ class SpeechToText {
         
         this.recognition.continuous = true;
         this.recognition.interimResults = true;
-        this.recognition.language = 'en-NG';
+        this.recognition.lang = 'en-NG';
         
         this.setupHandlers();
     }
