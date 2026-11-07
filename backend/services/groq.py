@@ -205,3 +205,49 @@ Transcript: {transcript[:4000]}"""
             last_error = f"{model}: empty response"
 
         raise GroqError(f"All Groq models failed. Last error: {last_error}")
+
+    # ── Speech-to-text (Whisper on Groq) ───────────────────────
+    STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+
+    def transcribe(self, audio_bytes, filename="chunk.webm", mimetype="audio/webm"):
+        """Turn a short audio clip into text. Set GROQ_STT_MODEL to change the model."""
+        mimetype = (mimetype or "audio/webm").split(";")[0].strip()
+        first = os.getenv("GROQ_STT_MODEL", "").strip()
+        models = list(dict.fromkeys(
+            [m for m in [first, "whisper-large-v3-turbo", "whisper-large-v3"] if m]))
+        language = os.getenv("GROQ_STT_LANGUAGE", "en").strip()
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        last_error = "unknown error"
+
+        for model in models:
+            data = {
+                "model": model,
+                "response_format": "json",
+                "temperature": "0",
+                "prompt": "A university lecture in Nigeria.",
+            }
+            if language:
+                data["language"] = language
+            try:
+                r = requests.post(
+                    self.STT_URL, headers=headers,
+                    files={"file": (filename, audio_bytes, mimetype)},
+                    data=data, timeout=8)
+            except requests.exceptions.RequestException as e:
+                last_error = f"{model}: {str(e)[:100]}"
+                logger.warning(f"Groq STT request failed ({last_error})")
+                continue
+
+            if r.status_code == 200:
+                try:
+                    return (r.json().get("text") or "").strip()
+                except ValueError:
+                    last_error = f"{model}: bad response"
+                    continue
+
+            last_error = f"{model}: {r.status_code} {r.text[:200]}"
+            logger.error(f"Groq STT error: {last_error}")
+            if r.status_code in (400, 404, 429):
+                continue          # retired model / rate limit -> try the next one
+            break
+        raise GroqError(f"Transcription failed. {last_error}")
