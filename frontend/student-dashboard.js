@@ -159,13 +159,13 @@ var StudentDashboard = {
     var container = document.getElementById('filterUniversity');
     if (!container) return;
 
-    var universities = Object.keys(UNIVERSITIES).sort();
+    var universities = Object.keys(window.NIGERIA_UNIVERSITIES || {}).sort();
 
     var dropdown = document.createElement('div');
     dropdown.className = 'filter-dropdown';
     dropdown.id = 'filterDropdown';
     dropdown.innerHTML = universities.map(function(u) {
-      return '<div class="filter-dropdown-item" onclick="StudentDashboard._selectUniversity(\'' + u + '\')">' + u + '</div>';
+      return '<div class="filter-dropdown-item" onclick="StudentDashboard._selectUniversity(\'' + u.replace(/'/g, "\\'") + '\')">' + u + '</div>';
     }).join('');
 
     container.appendChild(dropdown);
@@ -210,10 +210,12 @@ var StudentDashboard = {
     var container = document.getElementById('filterFaculty');
     if (!container) return;
 
-    var univData = UNIVERSITIES[this._selectedUniversity];
+    var univData = (window.NIGERIA_UNIVERSITIES || {})[this._selectedUniversity];
     if (!univData) return;
 
-    var faculties = univData.faculties.sort();
+    var faculties = Object.keys(univData.faculties);
+    if (faculties.indexOf('Faculty of Computing') === -1) faculties.push('Faculty of Computing');
+    faculties.sort();
 
     var dropdown = document.createElement('div');
     dropdown.className = 'filter-dropdown';
@@ -257,13 +259,16 @@ var StudentDashboard = {
     var container = document.getElementById('filterDept');
     if (!container) return;
 
-    var univData = UNIVERSITIES[this._selectedUniversity];
+    var univData = (window.NIGERIA_UNIVERSITIES || {})[this._selectedUniversity];
     if (!univData) return;
 
-    var facultyData = COMMON_FACULTIES[this._selectedFaculty];
+    var facultyData = univData.faculties[this._selectedFaculty];
+    if (!facultyData && this._selectedFaculty === 'Faculty of Computing' && typeof COMMON_FACULTIES !== 'undefined') {
+      facultyData = COMMON_FACULTIES['Faculty of Computing'];
+    }
     if (!facultyData) return;
 
-    var departments = facultyData.sort();
+    var departments = facultyData.slice().sort();
 
     var dropdown = document.createElement('div');
     dropdown.className = 'filter-dropdown';
