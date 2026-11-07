@@ -217,14 +217,21 @@ var BroadcastScreen = {
       this.startTime = Date.now();
       this._startGuard();
       
-      // Initialize AI Speech-to-Text with the same stream to avoid mic contention
+      // AI transcription. Preferred: Whisper on the same mic stream LiveKit uses
+      // (works in any browser, no second microphone). Fallback: browser speech recognition.
+      if (typeof aiAssistant !== 'undefined') {
+        aiAssistant.lectureId = this.roomId;
+      }
       if (typeof speechToText !== 'undefined') {
+        speechToText.transcript = '';
+      }
+      if (window.whisperTranscriber && window.whisperTranscriber.supported()) {
+        console.log('[Broadcast] Using Whisper transcription');
+        window.whisperTranscriber.start(this.roomId, function() { return Broadcaster.getMicStream(); });
+      } else if (typeof speechToText !== 'undefined') {
         const stream = Broadcaster.getMicStream();
-        console.log('[Broadcast] Sharing mic stream with STT module');
+        console.log('[Broadcast] Sharing mic stream with browser STT');
         speechToText.startListening(this.roomId, stream);
-        if (typeof aiAssistant !== 'undefined') {
-          aiAssistant.lectureId = this.roomId;
-        }
       }
 
       Toast.success('Broadcasting started! Students can now join.');
@@ -809,6 +816,7 @@ var BroadcastScreen = {
         ? 'Class ended: the 4 hour limit was reached.'
         : 'Class ended automatically because your connection was lost.';
     try { if (typeof speechToText !== 'undefined') speechToText.stopListening(); } catch(e) {}
+    try { if (window.whisperTranscriber) window.whisperTranscriber.stop(); } catch(e) {}
     try { await Broadcaster.stop(); } catch(e) {}
     try { if (window.LectureCastBroadcastHost) LectureCastBroadcastHost.stop(); } catch(e) {}
     Toast.error(msg);
@@ -822,6 +830,7 @@ var BroadcastScreen = {
     var duration = Math.round((Date.now() - (this.startTime || Date.now())) / 1000);
     try {
       // Stop AI Speech-to-Text
+      if (window.whisperTranscriber) window.whisperTranscriber.stop();
       if (typeof speechToText !== 'undefined') {
         speechToText.stopListening();
       }
