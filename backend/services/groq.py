@@ -5,7 +5,19 @@ from utils.logger import logger
 from utils.errors import GroqError
 
 class GroqService:
-    MODEL = "llama-3.3-70b-versatile"
+    # Set GROQ_MODEL in Vercel env vars to switch models without a code change.
+    # If a model is retired by Groq, the next one in the list is tried automatically.
+    FALLBACK_MODELS = [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "llama-3.1-8b-instant",
+    ]
+
+    @property
+    def models(self):
+        first = os.getenv("GROQ_MODEL", "").strip()
+        out = [m for m in [first] + self.FALLBACK_MODELS if m]
+        return list(dict.fromkeys(out))  # de-duplicate, keep order
     API_URL = "https://api.groq.com/openai/v1/chat/completions"
     
     def __init__(self, api_key=None):
@@ -138,61 +150,58 @@ Transcript: {transcript[:4000]}"""
             return result
     
     def _call_api(self, messages, max_tokens=1000):
-        """Call Groq API directly."""
+        """Call Groq, falling back to the next model if one is retired/unavailable."""
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}"
         }
-        
-        payload = {
-            "model": self.MODEL,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "temperature": 0.5, # Lower temperature for faster/more stable output
-            "stream": False
-        }
-        
-        logger.info(f"Calling Groq API with model: {self.MODEL}")
-        
-        # Vercel Free Tier timeout is 10s. We need to be very fast.
-        # We'll reduce retries and timeout to fit within Vercel's limits.
-        for attempt in range(2):
+        last_error = "unknown error"
+
+        for model in self.models:
+            payload = {
+                "model": model,
+                "messages": messages,
+                "max_tokens": max_tokens,
+                "temperature": 0.5,
+                "stream": False,
+            }
+            # gpt-oss models "think" first; keep that short so the answer fits
+            if model.startswith("openai/gpt-oss"):
+                payload["reasoning_effort"] = "low"
+                payload["max_tokens"] = max(max_tokens, 1500)
+
+            logger.info(f"Calling Groq API with model: {model}")
             try:
-                logger.info(f"Groq API attempt {attempt + 1}/2")
                 response = requests.post(
-                    self.API_URL,
-                    headers=headers,
-                    json=payload,
-                    timeout=8 # Keep it under 10s for Vercel
+                    self.API_URL, headers=headers, json=payload, timeout=8
                 )
-                
-                logger.info(f"Groq API response status: {response.status_code}")
-                
-                if response.status_code != 200:
-                    error_msg = response.text[:200]
-                    logger.error(f"Groq API error: {response.status_code} - {error_msg}")
-                    raise GroqError(f"Groq API returned {response.status_code}: {error_msg}")
-                
-                data = response.json()
-                
-                if "choices" in data and len(data["choices"]) > 0:
-                    content = data["choices"][0]["message"]["content"]
-                    logger.info(f"✅ Successfully got response from Groq: {len(content)} chars")
-                    return content
-                else:
-                    logger.error(f"Invalid Groq response format: {data}")
-                    raise GroqError("Invalid response format from Groq API")
-                    
             except requests.exceptions.RequestException as e:
-                error_msg = str(e)[:100]
-                logger.warning(f"Groq API attempt {attempt + 1} failed: {error_msg}")
-                if attempt == 2:
-                    raise GroqError(f"Groq API error after 3 attempts: {error_msg}")
-            except json.JSONDecodeError as e:
-                logger.error(f"JSON decode error: {str(e)}")
-                if attempt == 2:
-                    raise GroqError(f"Invalid JSON response from Groq: {str(e)}")
-            except Exception as e:
-                logger.error(f"Unexpected error: {str(e)}")
-                if attempt == 2:
-                    raise GroqError(f"Unexpected error: {str(e)}")
+                last_error = f"{model}: {str(e)[:100]}"
+                logger.warning(f"Groq request failed ({last_error})")
+                continue
+
+            if response.status_code != 200:
+                body = response.text[:300]
+                last_error = f"{model}: {response.status_code} {body}"
+                logger.error(f"Groq API error: {last_error}")
+                # Retired / unknown model, or bad request for this model -> try next
+                if response.status_code in (400, 404) or "decommissioned" in body:
+                    continue
+                if response.status_code == 429:  # rate limited -> try a different model
+                    continue
+                raise GroqError(f"Groq API returned {response.status_code}: {body}")
+
+            try:
+                data = response.json()
+                content = data["choices"][0]["message"]["content"]
+            except (ValueError, KeyError, IndexError, TypeError):
+                last_error = f"{model}: unexpected response format"
+                logger.error(last_error)
+                continue
+
+            if content and content.strip():
+                logger.info(f"Groq OK with {model}: {len(content)} chars")
+                return content
+            last_error = f"{model}: empty response"
+
+        raise GroqError(f"All Groq models failed. Last error: {last_error}")
