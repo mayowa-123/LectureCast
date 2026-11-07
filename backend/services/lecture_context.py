@@ -32,7 +32,7 @@ class LectureContextService:
         """Get complete transcript from Firebase (handles lists or dicts)"""
         try:
             chunks_ref = self.db.child("lectures").child(lecture_id).child("transcript_chunks")
-            chunks_data = chunks_ref.get().val()
+            chunks_data = chunks_ref.get()
             
             if not chunks_data:
                 logger.warning(f"No transcript chunks found for lecture {lecture_id}")
@@ -82,7 +82,7 @@ class LectureContextService:
         """Get stored summary"""
         try:
             summary_ref = self.db.child("lectures").child(lecture_id).child("summary")
-            return summary_ref.get().val()
+            return summary_ref.get()
         except:
             return None
     
@@ -105,7 +105,7 @@ class LectureContextService:
         """Get stored notes"""
         try:
             notes_ref = self.db.child("lectures").child(lecture_id).child("notes")
-            return notes_ref.get().val()
+            return notes_ref.get()
         except:
             return None
     
@@ -122,7 +122,7 @@ class LectureContextService:
             
             try:
                 qa_ref = self.db.child("lectures").child(lecture_id).child("qa_history")
-                existing = qa_ref.get().val()
+                existing = qa_ref.get()
                 if existing is None:
                     existing = []
                 elif not isinstance(existing, list):
@@ -142,7 +142,7 @@ class LectureContextService:
         """Get Q&A history"""
         try:
             qa_ref = self.db.child("lectures").child(lecture_id).child("qa_history")
-            qa_data = qa_ref.get().val()
+            qa_data = qa_ref.get()
             return qa_data if qa_data else []
         except:
             return []
