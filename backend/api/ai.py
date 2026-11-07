@@ -254,6 +254,70 @@ def store_transcript_chunk():
         logger.error(f"Store transcript error: {str(e)}")
         return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
 
+@ai_bp.route('/transcribe-chunk', methods=['POST'])
+def transcribe_chunk():
+    """Receive ~15s of lecturer audio, transcribe it with Whisper and store the text."""
+    try:
+        # Verify the Firebase login token properly (this route spends Groq quota)
+        auth_header = request.headers.get('Authorization', '')
+        if not auth_header.startswith('Bearer '):
+            return jsonify({'error': 'Missing or invalid authorization token'}), 401
+        try:
+            from firebase_admin import auth as fb_auth
+            fb_auth.verify_id_token(auth_header[7:])
+        except Exception:
+            return jsonify({'error': 'Invalid or expired login. Please sign in again.'}), 401
+
+        groq_service = get_groq_service()
+        if not groq_service:
+            return jsonify({'error': 'AI service not initialized'}), 503
+
+        lecture_id = request.form.get('lecture_id')
+        timestamp = request.form.get('timestamp')
+        audio_file = request.files.get('audio')
+        validate_lecture_id(lecture_id)
+        if not audio_file:
+            raise ValidationError("No audio received")
+
+        audio = audio_file.read()
+        if len(audio) < 1500:
+            return jsonify({'success': True, 'text': ''}), 200      # too short to hold speech
+        if len(audio) > 3 * 1024 * 1024:
+            return jsonify({'error': 'Audio chunk too large'}), 413
+
+        text = groq_service.transcribe(
+            audio, audio_file.filename or 'chunk.webm', audio_file.mimetype)
+
+        # Whisper sometimes invents these on near-silence
+        cleaned = ' '.join(text.split())
+        phantom = {'', '.', 'you', 'thank you', 'thank you.', 'thanks.', 'bye.',
+                   'thanks for watching.', 'thank you for watching.',
+                   'thank you for watching!', 'subtitles by the amara.org community'}
+        if cleaned.lower() in phantom or len(cleaned) < 2:
+            return jsonify({'success': True, 'text': ''}), 200
+
+        context_service = get_context_service()
+        if context_service:
+            try:
+                ts = int(float(timestamp)) if timestamp else None
+            except ValueError:
+                ts = None
+            context_service.add_transcript_chunk(lecture_id, cleaned, ts)
+
+        logger.info(f"Transcribed {len(audio)} bytes -> {len(cleaned)} chars for {lecture_id}")
+        return jsonify({'success': True, 'text': cleaned, 'lecture_id': lecture_id}), 200
+
+    except ValidationError as e:
+        logger.warning(f"Validation error: {str(e)}")
+        return jsonify({'error': str(e)}), 400
+    except GroqError as e:
+        logger.error(f"Transcribe error: {str(e)}")
+        return jsonify({'error': f'AI service error: {str(e)}'}), 503
+    except Exception as e:
+        logger.error(f"Transcribe chunk error: {str(e)}")
+        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
+
+
 @ai_bp.route('/lecture-context/<lecture_id>', methods=['GET'])
 @require_auth
 def get_lecture_context(lecture_id):
