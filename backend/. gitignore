@@ -1,0 +1,42 @@
+# ---- Secrets (never commit these) ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+serviceAccount*.json
+*-firebase-adminsdk-*.json
+firebase-adminsdk*.json
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# ---- Node / build ----
+node_modules/
+dist/
+build/
+.npm-global/
+
+# ---- Hosting / tools ----
+.vercel/
+.firebase/
+firebase-debug.log
+
+# ---- Android (for the later Capacitor app) ----
+android/app/build/
+android/.gradle/
+*.jks
+*.keystore
+local.properties
+
+# ---- Editors / OS ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
