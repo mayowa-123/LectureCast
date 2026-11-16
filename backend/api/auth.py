@@ -8,7 +8,7 @@ from backend.services.firebase import (
     get_firestore, get_auth, verify_token, init_firebase
 )
 from backend.utils.helpers import (
-    success_response, error_response,
+    success_response, error_response, safe_error,
     validate_required_fields, validate_email,
     require_auth, now_timestamp
 )
@@ -18,51 +18,48 @@ auth_bp = Blueprint('auth', __name__)
 
 # ── POST /api/auth/register ───────────────────────────────
 @auth_bp.route('/register', methods=['POST'])
+@require_auth
 def register():
     """
-    Save user profile to Firestore after Firebase signup
-    Frontend creates the Firebase account then calls this
-    to save the full profile
+    Save a student profile after Firebase signup.
+    The identity comes from the verified login token, NOT from the request body,
+    and every account created here is a student. Lecturer access is granted
+    separately by an administrator.
     """
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
+        uid = request.current_user['uid']
 
-        # Validate required fields
         error = validate_required_fields(data, [
-            'uid', 'email', 'fullName',
-            'role', 'university', 'faculty', 'department'
+            'fullName', 'university', 'faculty', 'department'
         ])
         if error:
             return error_response(error, 400)
 
-        # Validate role
-        if data['role'] not in ['lecturer', 'student']:
-            return error_response('Role must be lecturer or student', 400)
-
-        # Validate email
-        if not validate_email(data['email']):
+        email = request.current_user.get('email') or data.get('email') or ''
+        if not validate_email(email):
             return error_response('Invalid email address', 400)
 
         db = get_firestore()
 
         # Check if user already exists
-        user_ref = db.collection('users').document(data['uid'])
+        user_ref = db.collection('users').document(uid)
         if user_ref.get().exists:
             return error_response('User already registered', 409)
 
-        # Build profile
+        # Build profile (role is always student here)
         profile = {
-            'uid':        data['uid'],
-            'email':      data['email'].lower().strip(),
-            'fullName':   data['fullName'].strip(),
-            'role':       data['role'],
-            'university': data['university'],
-            'faculty':    data['faculty'],
-            'department': data['department'],
-            'studentId':  data.get('studentId', ''),
-            'staffId':    data.get('staffId', ''),
-            'photoURL':   data.get('photoURL', ''),
-            'provider':   data.get('provider', 'email'),
+            'uid':        uid,
+            'email':      email.lower().strip(),
+            'fullName':   str(data['fullName']).strip()[:100],
+            'role':       'student',
+            'university': str(data['university'])[:120],
+            'faculty':    str(data['faculty'])[:120],
+            'department': str(data['department'])[:120],
+            'studentId':  str(data.get('studentId', ''))[:40],
+            'staffId':    '',
+            'photoURL':   str(data.get('photoURL', ''))[:500],
+            'provider':   str(data.get('provider', 'email'))[:20],
             'createdAt':  now_timestamp(),
             'updatedAt':  now_timestamp(),
             'preferences': {
@@ -75,17 +72,16 @@ def register():
             }
         }
 
-        # Save to Firestore
         user_ref.set(profile)
 
         return success_response(
-            data={'uid': data['uid'], 'role': data['role']},
+            data={'uid': uid, 'role': 'student'},
             message='Account created successfully',
             status=201
         )
 
     except Exception as e:
-        return error_response(f'Registration failed: {str(e)}', 500)
+        return safe_error(e, 'Registration failed')
 
 
 # ── POST /api/auth/login ──────────────────────────────────
@@ -132,7 +128,7 @@ def login():
         )
 
     except Exception as e:
-        return error_response(f'Login failed: {str(e)}', 500)
+        return safe_error(e, 'Login failed')
 
 
 # ── GET /api/auth/profile ─────────────────────────────────
@@ -159,7 +155,7 @@ def get_profile():
         return success_response(data=profile)
 
     except Exception as e:
-        return error_response(f'Could not get profile: {str(e)}', 500)
+        return safe_error(e, 'Could not get profile')
 
 
 # ── PUT /api/auth/profile ─────────────────────────────────
@@ -196,7 +192,7 @@ def update_profile():
         return success_response(message='Profile updated successfully')
 
     except Exception as e:
-        return error_response(f'Update failed: {str(e)}', 500)
+        return safe_error(e, 'Update failed')
 
 
 # ── DELETE /api/auth/account ──────────────────────────────
@@ -220,7 +216,7 @@ def delete_account():
         return success_response(message='Account deleted successfully')
 
     except Exception as e:
-        return error_response(f'Delete failed: {str(e)}', 500)
+        return safe_error(e, 'Delete failed')
 
 
 # ── POST /api/auth/verify ─────────────────────────────────
@@ -248,4 +244,4 @@ def verify():
         )
 
     except Exception as e:
-        return error_response(f'Verification failed: {str(e)}', 500)
+        return safe_error(e, 'Verification failed')
