@@ -13,7 +13,7 @@ from flask import Blueprint, request
 from jose import jwt
 from backend.services.firebase import get_firestore, get_realtime_db
 from backend.utils.helpers import (
-    success_response, error_response,
+    success_response, error_response, safe_error,
     require_auth, require_lecturer, require_student,
     validate_required_fields, generate_room_code,
     now_timestamp, format_duration
@@ -105,7 +105,7 @@ def create_room():
         )
 
     except Exception as e:
-        return error_response(f'Could not create room: {str(e)}', 500)
+        return safe_error(e, 'Could not create room')
 
 
 # ── GET /api/rooms/my-rooms ───────────────────────────────
@@ -133,7 +133,7 @@ def get_my_rooms():
         return success_response(data={'rooms': rooms, 'total': len(rooms)})
 
     except Exception as e:
-        return error_response(f'Could not get rooms: {str(e)}', 500)
+        return safe_error(e, 'Could not get rooms')
 
 
 # ── GET /api/rooms/live ───────────────────────────────────
@@ -178,7 +178,7 @@ def get_live_rooms():
         )
 
     except Exception as e:
-        return error_response(f'Could not get live rooms: {str(e)}', 500)
+        return safe_error(e, 'Could not get live rooms')
 
 
 # ── GET /api/rooms/find/<code> ────────────────────────────
@@ -225,10 +225,15 @@ def find_room_by_code(code):
             room_data       = room_doc.to_dict()
             room_data['id'] = room_doc.id
 
-        return success_response(data={'room': room_data})
+        # Send back only what a student needs to join. Never the whole record.
+        public_fields = ['id', 'code', 'courseCode', 'courseTitle', 'lecturerName',
+                         'university', 'faculty', 'department', 'status']
+        public_room = {k: room_data.get(k) for k in public_fields}
+
+        return success_response(data={'room': public_room})
 
     except Exception as e:
-        return error_response(f'Search failed: {str(e)}', 500)
+        return safe_error(e, 'Search failed')
 
 
 # ── POST /api/rooms/<room_id>/start ───────────────────────
@@ -281,7 +286,7 @@ def start_broadcast(room_id):
         )
 
     except Exception as e:
-        return error_response(f'Could not start broadcast: {str(e)}', 500)
+        return safe_error(e, 'Could not start broadcast')
 
 
 # ── POST /api/rooms/<room_id>/stop ────────────────────────
@@ -358,7 +363,7 @@ def stop_broadcast(room_id):
         )
 
     except Exception as e:
-        return error_response(f'Could not stop broadcast: {str(e)}', 500)
+        return safe_error(e, 'Could not stop broadcast')
 
 
 # ── DELETE /api/rooms/<room_id> ───────────────────────────
@@ -405,7 +410,7 @@ def delete_room(room_id):
         return success_response(message='Room deleted successfully')
 
     except Exception as e:
-        return error_response(f'Could not delete room: {str(e)}', 500)
+        return safe_error(e, 'Could not delete room')
 
 
 # ── POST /api/rooms/<room_id>/join ────────────────────────
@@ -466,7 +471,7 @@ def join_room(room_id):
         )
 
     except Exception as e:
-        return error_response(f'Could not join room: {str(e)}', 500)
+        return safe_error(e, 'Could not join room')
 
 
 # ── POST /api/rooms/<room_id>/leave ───────────────────────
@@ -483,20 +488,35 @@ def leave_room(room_id):
         db   = get_firestore()
 
         attendance_id = data.get('attendanceId')
-        duration      = data.get('durationSeconds', 0)
+        if not attendance_id:
+            return error_response('attendanceId is required', 400)
 
-        if attendance_id:
-            db.collection('attendance')\
-                .document(attendance_id)\
-                .update({
-                    'leftAt':          now_timestamp(),
-                    'durationSeconds': duration,
-                })
+        att_ref = db.collection('attendance').document(str(attendance_id))
+        att_doc = att_ref.get()
+        record  = att_doc.to_dict() if att_doc.exists else None
+
+        # Only the student who owns this record, for this room, may close it
+        if not record or record.get('studentId') != uid or record.get('roomId') != room_id:
+            return error_response('Attendance record not found', 404)
+
+        if record.get('leftAt'):
+            return success_response(message='Left room successfully')
+
+        # Duration is calculated here, never taken from the browser
+        now    = datetime.now(timezone.utc)
+        joined = _to_dt(record.get('joinedAt'))
+        duration = int((now - joined).total_seconds()) if joined else 0
+        duration = max(0, min(duration, MAX_LIVE_S))
+
+        att_ref.update({
+            'leftAt':          now_timestamp(),
+            'durationSeconds': duration,
+        })
 
         return success_response(message='Left room successfully')
 
     except Exception as e:
-        return error_response(f'Could not record leave: {str(e)}', 500)
+        return safe_error(e, 'Could not record leave')
 
 
 # ── GET /api/rooms/<room_id> ──────────────────────────────
@@ -519,7 +539,7 @@ def get_room(room_id):
         return success_response(data={'room': room_data})
 
     except Exception as e:
-        return error_response(f'Could not get room: {str(e)}', 500)
+        return safe_error(e, 'Could not get room')
 
 
 # ============================================================
@@ -695,4 +715,4 @@ def sweep_rooms():
         ended = _sweep_stale_rooms(get_firestore(), get_realtime_db())
         return success_response(data={'ended': ended})
     except Exception as e:
-        return error_response(f'Sweep failed: {str(e)}', 500)
+        return safe_error(e, 'Sweep failed')
