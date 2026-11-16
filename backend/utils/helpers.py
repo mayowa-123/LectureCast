@@ -3,7 +3,8 @@
 # Shared helper functions used across the backend
 # ============================================================
 
-import random
+import logging
+import secrets
 import string
 from datetime import datetime
 from functools import wraps
@@ -17,7 +18,7 @@ def generate_room_code():
     Example: ABC123, XY7Z9Q
     """
     characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    return ''.join(random.choices(characters, k=6))
+    return ''.join(secrets.choice(characters) for _ in range(6))
 
 
 # ── Response helpers ──────────────────────────────────────
@@ -30,6 +31,12 @@ def success_response(data=None, message='Success', status=200):
     if data is not None:
         response['data'] = data
     return jsonify(response), status
+
+
+def safe_error(e, message='Something went wrong', status=500):
+    """Log the real error on the server; send the user a generic message."""
+    logging.getLogger('lecturecast').error('%s: %s', message, e, exc_info=True)
+    return error_response(f'{message}. Please try again.', status)
 
 
 def error_response(message='An error occurred', status=400):
@@ -104,7 +111,7 @@ def require_lecturer(f):
             return f(*args, **kwargs)
 
         except Exception as e:
-            return error_response(f'Auth check failed: {str(e)}', 500)
+            return safe_error(e, 'Auth check failed')
 
     return decorated
 
@@ -143,7 +150,7 @@ def require_student(f):
             return f(*args, **kwargs)
 
         except Exception as e:
-            return error_response(f'Auth check failed: {str(e)}', 500)
+            return safe_error(e, 'Auth check failed')
 
     return decorated
 
