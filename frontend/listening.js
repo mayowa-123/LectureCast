@@ -227,7 +227,9 @@ var ListeningScreen = {
       self._connecting = false;
       if (window.LectureCastHost) LectureCastHost.start(self.roomData || {}, self.roomId);
       if (btn) btn.classList.add('hidden');
-      Toast.success('Connected! Audio will start automatically.');
+      var hint = document.getElementById('silentHint'); if (hint) hint.style.display = 'none';
+      var liveBtn = document.getElementById('listenLiveBtn'); if (liveBtn) { liveBtn.style.display = ''; liveBtn.textContent = Listener.listenLive ? 'Back to silent' : 'Listen live'; }
+      Toast.success('Connected! You are in silent mode. Tap Listen live to hear the lecturer.');
     } catch(err) {
       report(err);
       console.error('[Listening] Error:', err);
@@ -283,6 +285,13 @@ var ListeningScreen = {
         self._startListening();
       });
     }
+
+    // ── Listen live (silent by default) ──
+    var liveBtn = document.getElementById('listenLiveBtn');
+    if (liveBtn) liveBtn.addEventListener('click', function() {
+      Listener.setListenLive(!Listener.listenLive);
+      liveBtn.textContent = Listener.listenLive ? 'Back to silent' : 'Listen live';
+    });
 
     // ── Volume Slider ──
     var slider = document.getElementById('volumeSlider');
