@@ -243,6 +243,7 @@
     _studentsRef: null,
     _presenceRef: null,
     _leaving: false,
+    listenLive: false,   // silent by default; the student taps "Listen live" to hear the lecturer
 
     // recording.js reads these two
     get _audioContext() { return this.engine === 'mesh' ? window.MeshListener._audioContext : this._lkCtx; },
@@ -254,6 +255,7 @@
       this.remoteAudio = new Audio();
       this.remoteAudio.autoplay = true;
       this.remoteAudio.playsInline = true;
+      this.remoteAudio.muted = !this.listenLive;   // silent unless the student chose to listen
       this.remoteAudio.style.display = 'none';
       this.remoteAudio.style.pointerEvents = 'none';
       document.body.appendChild(this.remoteAudio);
@@ -391,6 +393,19 @@
 
     setVolume(pct) {
       if (this.remoteAudio) this.remoteAudio.volume = pct / 100;
+    },
+
+    /** Turn the speaker on (true) or back to silent (false). Recording is not affected. */
+    setListenLive(on) {
+      this.listenLive = !!on;
+      var a = this.remoteAudio;
+      if (!a) return;
+      a.muted = !this.listenLive;
+      if (this.listenLive) {
+        var p = a.play();
+        if (p && p.catch) p.catch(function () {});
+        try { if (this._room && this._room.startAudio) this._room.startAudio().catch(function () {}); } catch (e) {}
+      }
     },
 
     async _cleanupLiveKit() {
