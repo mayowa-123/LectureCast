@@ -1,4 +1,5 @@
 from flask import Blueprint, request, jsonify
+from functools import wraps
 import sys
 import os
 
@@ -21,6 +22,13 @@ except ImportError as e:
     from backend.utils.errors import APIError, ValidationError, GroqError
     from backend.utils.logger import logger
     from backend.config import Config
+
+try:
+    from backend.services.firebase import verify_token, get_firestore
+    from backend.utils.ratelimit import rate_limit
+except ImportError:
+    from services.firebase import verify_token, get_firestore
+    from utils.ratelimit import rate_limit
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 
@@ -54,17 +62,33 @@ def get_context_service():
     return _context_service
 
 def require_auth(f):
-    """Decorator to require Firebase auth token."""
+    """Require a valid Firebase login token (verified with Firebase, not just present)."""
+    @wraps(f)
     def decorated_function(*args, **kwargs):
         auth_header = request.headers.get('Authorization', '')
         if not auth_header.startswith('Bearer '):
             return jsonify({'error': 'Missing or invalid authorization token'}), 401
+        user = verify_token(auth_header[7:])
+        if not user:
+            return jsonify({'error': 'Invalid or expired login. Please sign in again.'}), 401
+        request.current_user = user
         return f(*args, **kwargs)
-    decorated_function.__name__ = f.__name__
     return decorated_function
+
+
+def caller_owns_room(lecture_id):
+    """True only if the signed-in user is the lecturer who owns this room."""
+    try:
+        snap = get_firestore().collection('rooms').document(str(lecture_id)).get()
+        return bool(snap.exists and snap.to_dict().get('lecturerId') == request.current_user['uid'])
+    except Exception as e:
+        logger.error(f"Room ownership check failed: {e}")
+        return False
+
 
 @ai_bp.route('/summarize', methods=['POST'])
 @require_auth
+@rate_limit(10, 60, 'summarize')
 def summarize():
     """Summarize lecture transcript."""
     try:
@@ -109,13 +133,14 @@ def summarize():
         return jsonify({'error': str(e)}), 400
     except GroqError as e:
         logger.error(f"Groq API error: {str(e)}")
-        return jsonify({'error': f'AI service error: {str(e)}'}), 503
+        return jsonify({'error': 'The AI service is temporarily unavailable. Please try again.'}), 503
     except Exception as e:
         logger.error(f"Summarize error: {str(e)}")
-        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
+        return jsonify({'error': 'Internal server error'}), 500
 
 @ai_bp.route('/ask-question', methods=['POST'])
 @require_auth
+@rate_limit(20, 60, 'ask')
 def ask_question():
     """Answer student question."""
     try:
@@ -161,13 +186,14 @@ def ask_question():
         return jsonify({'error': str(e)}), 400
     except GroqError as e:
         logger.error(f"Groq API error: {str(e)}")
-        return jsonify({'error': f'AI service error: {str(e)}'}), 503
+        return jsonify({'error': 'The AI service is temporarily unavailable. Please try again.'}), 503
     except Exception as e:
         logger.error(f"Ask question error: {str(e)}")
-        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
+        return jsonify({'error': 'Internal server error'}), 500
 
 @ai_bp.route('/generate-notes', methods=['POST'])
 @require_auth
+@rate_limit(10, 60, 'notes')
 def generate_notes():
     """Generate study notes from transcript."""
     try:
@@ -212,13 +238,14 @@ def generate_notes():
         return jsonify({'error': str(e)}), 400
     except GroqError as e:
         logger.error(f"Groq API error: {str(e)}")
-        return jsonify({'error': f'AI service error: {str(e)}'}), 503
+        return jsonify({'error': 'The AI service is temporarily unavailable. Please try again.'}), 503
     except Exception as e:
         logger.error(f"Generate notes error: {str(e)}")
-        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
+        return jsonify({'error': 'Internal server error'}), 500
 
 @ai_bp.route('/transcript-chunk', methods=['POST'])
 @require_auth
+@rate_limit(60, 60, 'chunk')
 def store_transcript_chunk():
     """Store transcript chunk during live lecture."""
     try:
@@ -233,6 +260,8 @@ def store_transcript_chunk():
         
         # Validate inputs
         validate_lecture_id(lecture_id)
+        if not caller_owns_room(lecture_id):
+            return jsonify({'error': 'Only the lecturer of this class can add to its transcript'}), 403
         if not chunk:
             raise ValidationError("Transcript chunk cannot be empty")
         
@@ -252,22 +281,14 @@ def store_transcript_chunk():
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Store transcript error: {str(e)}")
-        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
+        return jsonify({'error': 'Internal server error'}), 500
 
 @ai_bp.route('/transcribe-chunk', methods=['POST'])
+@require_auth
+@rate_limit(12, 60, 'transcribe')
 def transcribe_chunk():
     """Receive ~15s of lecturer audio, transcribe it with Whisper and store the text."""
     try:
-        # Verify the Firebase login token properly (this route spends Groq quota)
-        auth_header = request.headers.get('Authorization', '')
-        if not auth_header.startswith('Bearer '):
-            return jsonify({'error': 'Missing or invalid authorization token'}), 401
-        try:
-            from firebase_admin import auth as fb_auth
-            fb_auth.verify_id_token(auth_header[7:])
-        except Exception:
-            return jsonify({'error': 'Invalid or expired login. Please sign in again.'}), 401
-
         groq_service = get_groq_service()
         if not groq_service:
             return jsonify({'error': 'AI service not initialized'}), 503
@@ -276,6 +297,8 @@ def transcribe_chunk():
         timestamp = request.form.get('timestamp')
         audio_file = request.files.get('audio')
         validate_lecture_id(lecture_id)
+        if not caller_owns_room(lecture_id):
+            return jsonify({'error': 'Only the lecturer of this class can transcribe its audio'}), 403
         if not audio_file:
             raise ValidationError("No audio received")
 
@@ -312,14 +335,15 @@ def transcribe_chunk():
         return jsonify({'error': str(e)}), 400
     except GroqError as e:
         logger.error(f"Transcribe error: {str(e)}")
-        return jsonify({'error': f'AI service error: {str(e)}'}), 503
+        return jsonify({'error': 'The AI service is temporarily unavailable. Please try again.'}), 503
     except Exception as e:
         logger.error(f"Transcribe chunk error: {str(e)}")
-        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
+        return jsonify({'error': 'Internal server error'}), 500
 
 
 @ai_bp.route('/lecture-context/<lecture_id>', methods=['GET'])
 @require_auth
+@rate_limit(30, 60, 'context')
 def get_lecture_context(lecture_id):
     """Get full lecture context (transcript, summary, notes, Q&A)."""
     try:
@@ -343,7 +367,7 @@ def get_lecture_context(lecture_id):
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Get context error: {str(e)}")
-        return jsonify({'error': 'Internal server error', 'detail': str(e)}), 500
+        return jsonify({'error': 'Internal server error'}), 500
 
 @ai_bp.errorhandler(404)
 def not_found(error):
