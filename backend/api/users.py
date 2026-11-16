@@ -6,7 +6,7 @@
 from flask import Blueprint, request
 from backend.services.firebase import get_firestore, get_auth
 from backend.utils.helpers import (
-    success_response, error_response,
+    success_response, error_response, safe_error,
     require_auth, require_lecturer,
     validate_required_fields, now_timestamp
 )
@@ -35,7 +35,7 @@ def get_profile():
         return success_response(data={'user': profile})
 
     except Exception as e:
-        return error_response(f'Could not get profile: {str(e)}', 500)
+        return safe_error(e, 'Could not get profile')
 
 
 # ── PUT /api/users/profile ────────────────────────────────
@@ -79,7 +79,7 @@ def update_profile():
         )
 
     except Exception as e:
-        return error_response(f'Update failed: {str(e)}', 500)
+        return safe_error(e, 'Update failed')
 
 
 # ── PUT /api/users/preferences ────────────────────────────
@@ -122,7 +122,7 @@ def update_preferences():
         )
 
     except Exception as e:
-        return error_response(f'Could not save preferences: {str(e)}', 500)
+        return safe_error(e, 'Could not save preferences')
 
 
 # ── GET /api/users/attendance ─────────────────────────────
@@ -213,7 +213,7 @@ def get_student_stats():
         })
 
     except Exception as e:
-        return error_response(f'Could not get stats: {str(e)}', 500)
+        return safe_error(e, 'Could not get stats')
 
 
 # ── GET /api/users/lecturer-stats ─────────────────────────
