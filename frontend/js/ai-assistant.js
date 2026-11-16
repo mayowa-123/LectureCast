@@ -9,10 +9,20 @@ class AIAssistant {
     }
     
     async init() {
-        const user = firebase.auth().currentUser;
-        if (user) {
-            this.authToken = await user.getIdToken();
+        await this._freshToken();
+    }
+
+    // Login tokens expire after about an hour, so get a fresh one before every request
+    async _freshToken() {
+        try {
+            const user = firebase.auth().currentUser;
+            if (user) {
+                this.authToken = await user.getIdToken();
+            }
+        } catch (e) {
+            console.warn('[AI] could not refresh login token:', e);
         }
+        return this.authToken;
     }
     
     async summarizeLecture(transcript, context = null) {
@@ -22,6 +32,7 @@ class AIAssistant {
         this.isProcessing = true;
         
         try {
+            await this._freshToken();
             const response = await fetch(`${this.apiBaseUrl}/summarize`, {
                 method: 'POST',
                 headers: {
@@ -62,6 +73,7 @@ class AIAssistant {
         this.isProcessing = true;
         
         try {
+            await this._freshToken();
             const response = await fetch(`${this.apiBaseUrl}/ask-question`, {
                 method: 'POST',
                 headers: {
@@ -96,6 +108,7 @@ class AIAssistant {
         this.isProcessing = true;
         
         try {
+            await this._freshToken();
             const response = await fetch(`${this.apiBaseUrl}/generate-notes`, {
                 method: 'POST',
                 headers: {
