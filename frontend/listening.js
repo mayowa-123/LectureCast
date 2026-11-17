@@ -227,9 +227,10 @@ var ListeningScreen = {
       self._connecting = false;
       if (window.LectureCastHost) LectureCastHost.start(self.roomData || {}, self.roomId);
       if (btn) btn.classList.add('hidden');
-      var hint = document.getElementById('silentHint'); if (hint) hint.style.display = 'none';
-      var liveBtn = document.getElementById('listenLiveBtn'); if (liveBtn) { liveBtn.style.display = ''; liveBtn.textContent = Listener.listenLive ? 'Back to silent' : 'Listen live'; }
-      Toast.success('Connected! You are in silent mode. Tap Listen live to hear the lecturer.');
+      var lbl = document.getElementById('listeningLabel'); if (lbl) lbl.textContent = 'LIVE';
+      var circ = document.getElementById('listeningCircle'); if (circ) circ.classList.remove('paused');
+      var liveBtn = document.getElementById('listenLiveBtn'); if (liveBtn) liveBtn.style.display = 'flex';
+      Toast.success('You are in the class and your phone is silent. Tap the speaker icon to hear the lecturer.');
     } catch(err) {
       report(err);
       console.error('[Listening] Error:', err);
@@ -259,9 +260,10 @@ var ListeningScreen = {
       var circle  = document.getElementById('listeningCircle');
       var label   = document.getElementById('listeningLabel');
       if (isLive === true) {
-        if (circle) circle.classList.remove('paused');
-        if (label)  label.textContent = self._isListening ? 'LISTENING' : 'LIVE';
-        if (wasLive === false && !self._isListening) Toast.info('The class is live now. Tap Start Listening.');
+        // "LIVE" only once this student has actually joined; before that the circle says NOT JOINED
+        if (circle) circle.classList.toggle('paused', !self._isListening);
+        if (label)  label.textContent = self._isListening ? 'LIVE' : 'NOT JOINED';
+        if (wasLive === false && !self._isListening) Toast.info('The class is live now. Tap Start Listening to join.');
       } else {
         // never started yet vs. finished
         if (window.LectureCastHost && self._isListening) LectureCastHost.close();
@@ -290,7 +292,13 @@ var ListeningScreen = {
     var liveBtn = document.getElementById('listenLiveBtn');
     if (liveBtn) liveBtn.addEventListener('click', function() {
       Listener.setListenLive(!Listener.listenLive);
-      liveBtn.textContent = Listener.listenLive ? 'Back to silent' : 'Listen live';
+      var on = Listener.listenLive;
+      liveBtn.style.background = on ? '#16a34a' : '#374151';
+      liveBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      liveBtn.setAttribute('aria-label', on ? 'Sound on. Tap to go silent' : 'Sound off. Tap to hear the lecturer');
+      liveBtn.querySelector('.spk-on').style.display = on ? '' : 'none';
+      liveBtn.querySelector('.spk-off').style.display = on ? 'none' : '';
+      if (on) Toast.success('Sound on. You can hear the lecturer.'); else Toast.info('Silent. Tap the speaker to hear the lecturer again.');
     });
 
     // ── Volume Slider ──
