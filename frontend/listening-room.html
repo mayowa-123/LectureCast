@@ -51,7 +51,7 @@
   <main class="page-content" style="padding-bottom:80px">
 
     <!-- Listening Animation -->
-    <div class="listening-hero">
+    <div class="listening-hero" style="position:relative;">
       <div class="listening-circle-outer" id="listeningCircle">
         <div class="listening-ring"></div>
         <div class="listening-ring"></div>
@@ -72,9 +72,9 @@
           </svg>
           Start Listening
         </button>
-        <p id="silentHint" style="margin-top:10px; font-size:0.8rem; color:var(--text-muted);">Silent by default. Tap Listen live if you want to hear the lecturer.</p>
-        <button id="listenLiveBtn" class="btn btn-secondary btn-sm" style="display:none; margin-top:12px; border-radius:30px;">Listen live</button>
       </div>
+      <!-- Speaker switch (appears after joining): off = silent, on = hearing the lecturer -->
+      <button id="listenLiveBtn" type="button" aria-label="Sound off. Tap to hear the lecturer" aria-pressed="false" style="display:none; position:absolute; top:0; right:0; width:60px; height:60px; border-radius:50%; border:none; padding:0; cursor:pointer; align-items:center; justify-content:center; background:#374151; color:#fff; box-shadow:0 4px 14px rgba(0,0,0,0.45);"><svg class="spk-off" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><line x1="16" y1="9" x2="22" y2="15" stroke="#ff5a5a"/><line x1="22" y1="9" x2="16" y2="15" stroke="#ff5a5a"/></svg><svg class="spk-on" style="display:none" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg></button>
     </div>
 
     <!-- RECORDING CONTROLS SECTION (NEW) -->
