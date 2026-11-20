@@ -658,61 +658,56 @@ var StudentDashboard = {
       return;
     }
 
-    // Get user location
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        function(position) {
-          var userLat = position.coords.latitude;
-          var userLng = position.coords.longitude;
-          
-          // Check distance (1km = ~0.009 degrees)
-          var toRad = function(d) { return d * Math.PI / 180; };
-          var dLat = toRad(lat - userLat), dLng = toRad(lng - userLng);
-          var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                  Math.cos(toRad(userLat)) * Math.cos(toRad(lat)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-          var distance = 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)); // km (haversine)
-          var statusEl = document.getElementById('joinStatus');
-          var joinBtn = document.getElementById('joinConfirmBtn');
-          
-          console.log('[JOIN] Distance:', distance.toFixed(2), 'km');
-          
-          // ✅ Keep 1km geofencing
-          if (distance > (typeof LocationService !== 'undefined' ? LocationService.GEOFENCE_KM : 1)) {
-            statusEl.innerHTML = `❌ Too far from class (${distance.toFixed(1)}km away)`;
-            joinBtn.disabled = true;
-            joinBtn.style.opacity = '0.5';
+    // Use the shared location service so the verified coordinates are
+    // cached for the classroom page and the same accuracy policy is applied.
+    if (typeof LocationService !== 'undefined' && LocationService.isSupported()) {
+      var statusEl = document.getElementById('joinStatus');
+      var joinBtn = document.getElementById('joinConfirmBtn');
+      statusEl.innerHTML = '📍 Checking your precise location...';
+      joinBtn.disabled = true;
+      joinBtn.style.opacity = '0.5';
+
+      LocationService.getCurrentLocation().then(function(position) {
+        if (!document.getElementById('joinRoomDialog')) return;
+
+        if (typeof position.accuracy !== 'number' ||
+            !isFinite(position.accuracy) ||
+            position.accuracy > LocationService.MAX_ACCURACY_METERS) {
+          statusEl.innerHTML = '❌ Location accuracy is too low (' +
+            (position.accuracy ? Math.round(position.accuracy) + 'm' : 'unknown') +
+            '). Enable precise location/GPS and try again in an open area.';
+          return;
+        }
+
+        var distance = LocationService.calculateDistance(
+          position.lat, position.lng, lat, lng
+        );
+        console.log('[JOIN] Distance:', distance.toFixed(2), 'km; accuracy:', position.accuracy, 'm');
+
+        if (distance > LocationService.GEOFENCE_KM) {
+          statusEl.innerHTML = `❌ Too far from class (${distance.toFixed(1)}km away)`;
+          return;
+        }
+
+        statusEl.innerHTML = `✅ Location verified (${distance.toFixed(2)}km away; accuracy ±${Math.round(position.accuracy)}m)`;
+        joinBtn.disabled = false;
+        joinBtn.style.opacity = '1';
+
+        joinBtn.onclick = function() {
+          console.log('[JOIN] Join button clicked');
+          var inputCode = document.getElementById('codeInput').value.toUpperCase();
+          if (inputCode !== expectedCode) {
+            alert('Invalid code');
             return;
           }
-          
-          statusEl.innerHTML = `✅ Location verified (${distance.toFixed(2)}km away)`;
-          joinBtn.disabled = false;
-          joinBtn.style.opacity = '1';
-          
-          // Setup join button click
-          joinBtn.onclick = function() {
-            console.log('[JOIN] Join button clicked');
-            var inputCode = document.getElementById('codeInput').value.toUpperCase();
-            console.log('[JOIN] Input code:', inputCode, 'Expected:', expectedCode);
-            
-            if (inputCode !== expectedCode) {
-              alert('Invalid code');
-              return;
-            }
-            
-            console.log('[JOIN] Code valid, joining room...');
-            self._joinRoom(roomId, courseCode);
-            document.getElementById('joinRoomDialog').remove();
-          };
-        },
-        function(err) {
-          console.warn('[JOIN] Geolocation error:', err);
-          var statusEl = document.getElementById('joinStatus');
-          statusEl.innerHTML = '❌ Location is required to join this class. Turn on location, allow it for this site, then reopen this dialog.';
-          var joinBtn = document.getElementById('joinConfirmBtn');
-          joinBtn.disabled = true;
-          joinBtn.style.opacity = '0.5';
-        }
-      );
+          self._joinRoom(roomId, courseCode);
+          document.getElementById('joinRoomDialog').remove();
+        };
+      }).catch(function(err) {
+        console.warn('[JOIN] Geolocation error:', err);
+        if (!document.getElementById('joinRoomDialog')) return;
+        statusEl.innerHTML = '❌ ' + (err && err.message ? err.message : 'Could not get your location. Check GPS and precise location permission.');
+      });
     } else {
       console.warn('[JOIN] Geolocation not supported');
       var statusEl = document.getElementById('joinStatus');
