@@ -113,10 +113,10 @@ var ListeningScreen = {
       Toast.info('Checking your location...');
       var prox = await withTimeout(
         LocationService.checkProximity(this.roomData.roomLat, this.roomData.roomLng, LocationService.GEOFENCE_KM),
-        10000, 'Location check'
+        45000, 'Location check'
       ).catch(function(e) {
         report(e);
-        return { allowed: false, message: 'Could not get your location. Turn on GPS and try again.' };
+        return { allowed: false, message: e && e.message ? e.message : 'Could not get your location. Check GPS and precise location permission.' };
       });
       if (!prox.allowed) {
         Toast.error(prox.message || 'You must be at the class location to join.');
