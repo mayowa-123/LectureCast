@@ -166,6 +166,9 @@ var RoomsModule = {
       isLive:  false,
       endedAt: rtdbTimestamp(),
     });
+    // The class is over, so nobody is "in class" any more. This also clears old leftover entries.
+    // Best effort only: ending the class must never fail because of this.
+    try { await rtdb.ref(RTPaths.roomStudents(roomId)).remove(); } catch (e) {}
   },
 
   // ── DELETE ROOM ───────────────────────────────────────────
