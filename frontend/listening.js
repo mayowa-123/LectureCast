@@ -130,7 +130,8 @@ var ListeningScreen = {
     this._listenStudentCount();
     this._listenRoomStatus();
     this._bindUI();
-    await this._recordAttendance();
+    // Attendance is recorded only AFTER the student's audio connection succeeds
+    // (see _startListening). Opening this page alone must not count as attending.
     
     // If lecturer, show attendance panel
     if (this._isLecturer) {
@@ -225,6 +226,9 @@ var ListeningScreen = {
       track('listen: joined');
       self._isListening = true;
       self._connecting = false;
+      // Connected for real: now (and only now) the student counts as present.
+      // Not awaited so a slow network never delays the "You are in the class" screen.
+      if (!self._isLecturer) self._recordAttendance();
       if (window.LectureCastHost) LectureCastHost.start(self.roomData || {}, self.roomId);
       if (btn) btn.classList.add('hidden');
       var lbl = document.getElementById('listeningLabel'); if (lbl) lbl.textContent = 'LIVE';
@@ -419,6 +423,7 @@ var ListeningScreen = {
           leftAt: serverTimestamp(),
           durationSeconds: this._joinedAtMs ? Math.max(0, Math.round((Date.now() - this._joinedAtMs) / 1000)) : 0
         });
+      this._attendanceId = null;
     } catch(e) {
       console.warn('[Attendance] Leave recording failed:', e);
     }
@@ -537,6 +542,13 @@ document.addEventListener('DOMContentLoaded', function() {
 
 window.addEventListener('beforeunload', function() {
   ListeningScreen.destroy();
+});
+
+// Tab closed or app swiped away: save the leave time so the lecturer does not see
+// this student as "In class now" for hours. (Pages kept in the back/forward cache are skipped.)
+window.addEventListener('pagehide', function(e) {
+  if (e && e.persisted) return;
+  if (ListeningScreen._attendanceId) ListeningScreen._recordLeave();
 });
 
 window.ListeningScreen = ListeningScreen;
