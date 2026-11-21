@@ -27,7 +27,7 @@ class GroqService:
         if not self.api_key:
             raise ValueError("GROQ_API_KEY not found in environment or config")
         
-        logger.info(f"✅ GroqService initialized with API key: {self.api_key[:10]}...")
+        logger.info("✅ GroqService initialized")
     
     def summarize_lecture(self, transcript):
         """Generate a summary of the lecture transcript."""
