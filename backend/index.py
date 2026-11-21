@@ -3,6 +3,8 @@
 # Main Flask application entry point
 # ============================================================
 
+import os
+
 from flask import Flask, jsonify
 from flask_cors import CORS
 from backend.config import Config
@@ -24,15 +26,20 @@ def create_app():
     app.config.from_object(Config)
 
     # ── Enable CORS ───────────────────────────────────────
-    # Allows your frontend on Vercel to talk to this backend
+    # The website calls /api on its own address, so it needs no CORS. This list is for other
+    # origins (local testing, and the Capacitor app later). Add more in Vercel with
+    # ALLOWED_ORIGINS="https://a.example,https://b.example" (no code change).
+    # The old 'https://*.vercel.app' entry never matched anything, so it is gone.
+    extra_origins = [o.strip() for o in os.environ.get('ALLOWED_ORIGINS', '').split(',') if o.strip()]
     CORS(app, resources={
         r'/api/*': {
             'origins': [
                 'http://localhost:3000',
                 'http://localhost:5000',
-                'https://*.vercel.app',
                 'https://lecturecast.vercel.app',
-            ],
+                'https://localhost',
+                'capacitor://localhost',
+            ] + extra_origins,
             'methods': ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
             'allow_headers': ['Content-Type', 'Authorization'],
         }
