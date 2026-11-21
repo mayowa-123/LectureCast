@@ -86,6 +86,36 @@ def caller_owns_room(lecture_id):
         return False
 
 
+def lecture_access(lecture_id):
+    """
+    Work out what the signed-in user may do with this lecture's saved AI data.
+    Returns (exists, can_read, is_owner):
+      exists    - lecture_id is a real class (room). If False it is a scratch id that belongs to nobody.
+      can_read  - the class's lecturer, a student enrolled in it, or a student who attended it
+      is_owner  - the lecturer who owns the class
+    Fails closed: if the check itself breaks, nothing is allowed.
+    """
+    try:
+        db = get_firestore()
+        uid = request.current_user['uid']
+        room_ref = db.collection('rooms').document(str(lecture_id))
+        snap = room_ref.get()
+        if not snap.exists:
+            return False, False, False
+        if (snap.to_dict() or {}).get('lecturerId') == uid:
+            return True, True, True
+        if room_ref.collection('enrollments').document(uid).get().exists:
+            return True, True, False
+        attended = list(db.collection('attendance')
+                        .where('studentId', '==', uid)
+                        .where('roomId', '==', str(lecture_id))
+                        .limit(1).stream())
+        return True, bool(attended), False
+    except Exception as e:
+        logger.error(f"Lecture access check failed: {e}")
+        return True, False, False
+
+
 @ai_bp.route('/summarize', methods=['POST'])
 @require_auth
 @rate_limit(10, 60, 'summarize')
@@ -96,29 +126,37 @@ def summarize():
         if not groq_service:
             return jsonify({'error': 'AI service not initialized'}), 503
             
-        data = request.get_json()
-        transcript = data.get('transcript', '').strip()
+        data = request.get_json(silent=True) or {}
+        transcript = (data.get('transcript') or '').strip()
         lecture_id = data.get('lecture_id')
+
+        # Who is allowed to use this lecture's saved data?
+        may_read = may_store = False
+        if lecture_id:
+            validate_lecture_id(lecture_id)
+            exists, can_read, is_owner = lecture_access(lecture_id)
+            if exists and not can_read:
+                return jsonify({'error': 'You do not have access to this class'}), 403
+            may_read  = exists and can_read
+            may_store = exists and is_owner      # only the class's own lecturer may save a summary
         
         # If transcript is missing, try to get it from Firebase
         context_service = get_context_service()
-        if not transcript and lecture_id and context_service:
+        if not transcript and lecture_id and may_read and context_service:
             logger.info(f"Transcript missing in request, fetching from Firebase for {lecture_id}")
             transcript = context_service.get_full_transcript(lecture_id)
         
         # Validate inputs
         validate_transcript(transcript)
-        if lecture_id:
-            validate_lecture_id(lecture_id)
         
         logger.info(f"Summarizing lecture {lecture_id}: {len(transcript)} chars")
         
         # Call Groq API
         summary = groq_service.summarize_lecture(transcript)
         
-        # Store in Firebase if lecture_id provided
+        # Store in Firebase only for the lecture's own lecturer
         context_service = get_context_service()
-        if lecture_id and context_service:
+        if lecture_id and may_store and context_service:
             context_service.store_summary(lecture_id, summary)
             logger.info(f"Stored summary for lecture {lecture_id}")
         
@@ -148,29 +186,34 @@ def ask_question():
         if not groq_service:
             return jsonify({'error': 'AI service not initialized'}), 503
             
-        data = request.get_json()
-        question = data.get('question', '').strip()
+        data = request.get_json(silent=True) or {}
+        question = (data.get('question') or '').strip()
         lecture_id = data.get('lecture_id')
         
         # Validate inputs
         validate_question(question)
+        may_use = False
         if lecture_id:
             validate_lecture_id(lecture_id)
+            exists, can_read, _is_owner = lecture_access(lecture_id)
+            if exists and not can_read:
+                return jsonify({'error': 'You do not have access to this class'}), 403
+            may_use = exists and can_read
         
         logger.info(f"Answering question for lecture {lecture_id}")
         
         # Get lecture context if available
         lecture_context = None
         context_service = get_context_service()
-        if lecture_id and context_service:
+        if lecture_id and may_use and context_service:
             lecture_context = context_service.get_full_context(lecture_id)
         
         # Call Groq API
         answer = groq_service.answer_question(question, lecture_context)
         
-        # Store Q&A in Firebase if lecture_id provided
+        # Store Q&A in Firebase only for people who belong to this class
         context_service = get_context_service()
-        if lecture_id and context_service:
+        if lecture_id and may_use and context_service:
             context_service.store_qa(lecture_id, question, answer)
             logger.info(f"Stored Q&A for lecture {lecture_id}")
         
@@ -201,29 +244,37 @@ def generate_notes():
         if not groq_service:
             return jsonify({'error': 'AI service not initialized'}), 503
             
-        data = request.get_json()
-        transcript = data.get('transcript', '').strip()
+        data = request.get_json(silent=True) or {}
+        transcript = (data.get('transcript') or '').strip()
         lecture_id = data.get('lecture_id')
+
+        # Who is allowed to use this lecture's saved data?
+        may_read = may_store = False
+        if lecture_id:
+            validate_lecture_id(lecture_id)
+            exists, can_read, is_owner = lecture_access(lecture_id)
+            if exists and not can_read:
+                return jsonify({'error': 'You do not have access to this class'}), 403
+            may_read  = exists and can_read
+            may_store = exists and is_owner      # only the class's own lecturer may save notes
         
         # If transcript is missing, try to get it from Firebase
         context_service = get_context_service()
-        if not transcript and lecture_id and context_service:
+        if not transcript and lecture_id and may_read and context_service:
             logger.info(f"Transcript missing in request, fetching from Firebase for {lecture_id}")
             transcript = context_service.get_full_transcript(lecture_id)
         
         # Validate inputs
         validate_transcript(transcript)
-        if lecture_id:
-            validate_lecture_id(lecture_id)
         
         logger.info(f"Generating notes for lecture {lecture_id}: {len(transcript)} chars")
         
         # Call Groq API
         notes = groq_service.generate_notes(transcript)
         
-        # Store notes in Firebase if lecture_id provided
+        # Store notes in Firebase only for the lecture's own lecturer
         context_service = get_context_service()
-        if lecture_id and context_service:
+        if lecture_id and may_store and context_service:
             context_service.store_notes(lecture_id, notes)
             logger.info(f"Stored notes for lecture {lecture_id}")
         
@@ -352,6 +403,9 @@ def get_lecture_context(lecture_id):
             return jsonify({'error': 'Database service not initialized'}), 503
             
         validate_lecture_id(lecture_id)
+        exists, can_read, _is_owner = lecture_access(lecture_id)
+        if not (exists and can_read):
+            return jsonify({'error': 'You do not have access to this class'}), 403
         logger.info(f"Retrieving context for lecture {lecture_id}")
         
         context = context_service.get_full_context(lecture_id)
