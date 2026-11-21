@@ -742,8 +742,9 @@ var StudentDashboard = {
       role: 'student'
     };
     var enrollmentPath = 'rooms/' + roomId + '/enrollments/' + uid;
-    var presencePath = 'rooms/' + roomId + '/students/' + uid;
-    var presence = { name: studentName, joinedAt: now.getTime(), online: true, role: 'student' };
+    // NOTE: no live "presence" is written here. Enrolling is not the same as being in class.
+    // Presence is written by the audio engine only once the student's audio actually connects
+    // (and it is removed automatically when they disconnect).
 
     try {
       if (window.LectureCastOffline) {
@@ -752,17 +753,14 @@ var StudentDashboard = {
       if (navigator.onLine === false) {
         if (!window.LectureCastOfflineUI) throw new Error('Offline storage unavailable');
         await window.LectureCastOfflineUI.queueFirestorePathSet(enrollmentPath, enrollment, { merge: true }, 'enrollment:' + roomId + ':' + uid);
-        await window.LectureCastOfflineUI.queueRtdbSet(presencePath, presence, 'presence:' + roomId + ':' + uid);
         alert('Joined locally. Your enrollment will sync when you are online.');
       } else {
         try {
           await db.collection(Collections.ROOMS).doc(roomId).collection('enrollments').doc(uid).set(enrollment, { merge: true });
-          await window.LectureCastFirebase.rtdb.ref(presencePath).set(presence);
           alert('✅ Joined successfully! Redirecting...');
         } catch (networkError) {
           if (!window.LectureCastOfflineUI) throw networkError;
           await window.LectureCastOfflineUI.queueFirestorePathSet(enrollmentPath, enrollment, { merge: true }, 'enrollment:' + roomId + ':' + uid);
-          await window.LectureCastOfflineUI.queueRtdbSet(presencePath, presence, 'presence:' + roomId + ':' + uid);
           alert('Joined locally. Your enrollment will sync when you are online.');
         }
       }
