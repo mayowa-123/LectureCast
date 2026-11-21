@@ -16,6 +16,9 @@
 #   FIREBASE_CREDENTIALS   (service account JSON, already used by the backend)
 # Optional:
 #   GEOFENCE_KM         default 1.0 (keep equal to LocationService.GEOFENCE_KM)
+#   GEOFENCE_REQUIRED   default off. Set to "true" in Vercel once class locations save reliably:
+#                       a class with no saved location then refuses students instead of letting
+#                       anyone join from anywhere.
 # ============================================================
 
 import math
@@ -27,6 +30,7 @@ from jose import jwt
 from firebase_admin import auth as fb_auth
 
 from backend.services.firebase import init_firebase, get_firestore
+from backend.utils.ratelimit import _allow
 
 livekit_bp = Blueprint('livekit', __name__, url_prefix='/api/livekit')
 
@@ -71,6 +75,16 @@ def create_token():
     except Exception:
         return _err('unauthorized', 'Your session has expired. Please sign in again.', 401)
     uid = decoded['uid']
+
+    # Per signed-in user (not per IP: a whole campus can share one IP). Generous, so a student
+    # whose network keeps dropping can still reconnect, but a script cannot hammer the server.
+    allowed, wait = _allow('livekit-token:' + uid, 20, 60)
+    if not allowed:
+        resp = jsonify({'error': 'rate_limited',
+                        'message': 'Too many attempts. Please wait %d seconds and try again.' % wait})
+        resp.status_code = 429
+        resp.headers['Retry-After'] = str(wait)
+        return resp
 
     body = request.get_json(silent=True) or {}
     room_id = body.get('roomId')
@@ -118,6 +132,9 @@ def create_token():
             if distance > limit_km:
                 return _err('too_far',
                             'You are too far from class (%.1f km away).' % distance, 403)
+        elif os.environ.get('GEOFENCE_REQUIRED', '').strip().lower() == 'true':
+            return _err('location_not_set',
+                        'The lecturer has not set the class location yet. Please ask them to restart the class.', 403)
 
     # ── Build the LiveKit pass (a signed JWT) ────────────────
     now = int(time.time())
