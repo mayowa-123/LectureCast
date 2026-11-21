@@ -306,15 +306,37 @@ var BroadcastScreen = {
     var self = this;
     var ref  = rtdb.ref(RTPaths.roomStudents(this.roomId));
     ref.on('value', function(snap) {
-      var count = snap.numChildren ? snap.numChildren() : 0;
-      var countEl   = document.getElementById('studentCount');
-      var confirmEl = document.getElementById('confirmStudentCount');
-      if (countEl)   countEl.textContent   = count;
-      if (confirmEl) confirmEl.textContent = count;
-      self._studentCount = count;
-      if (count > self.peakStudents) self.peakStudents = count;
+      self._rawStudents = snap.val() || {};
+      self._updateCounts();
     });
     this._listeners.push({ ref: ref, event: 'value' });
+  },
+
+  _rawStudents: {},                 // uid -> presence value, exactly as stored
+  _GHOST_MS: 3 * 60 * 1000,         // see _isGhost
+
+  /**
+   * A presence entry that has NO live connection and is older than a few minutes is a leftover
+   * (for example from an old join), not a student in class. Brand-new entries are kept because a
+   * student's presence is written a moment before their audio finishes connecting.
+   */
+  _isGhost: function(uid, presence) {
+    if (this._peerReport[uid]) return false;                       // really connected
+    var t = presence && typeof presence.joinedAt === 'number' ? presence.joinedAt : 0;
+    return !!t && (Date.now() - t) > this._GHOST_MS;
+  },
+
+  /** The "N students" numbers shown to the lecturer (and the peak saved to analytics). */
+  _updateCounts: function() {
+    var self = this;
+    var raw = this._rawStudents || {};
+    var count = Object.keys(raw).filter(function(uid) { return !self._isGhost(uid, raw[uid]); }).length;
+    var countEl   = document.getElementById('studentCount');
+    var confirmEl = document.getElementById('confirmStudentCount');
+    if (countEl)   countEl.textContent   = count;
+    if (confirmEl) confirmEl.textContent = count;
+    this._studentCount = count;
+    if (count > this.peakStudents) this.peakStudents = count;
   },
 
   /* ============================================================
@@ -402,6 +424,9 @@ var BroadcastScreen = {
       if (peer.quality === 'good')      return { key: 'good', label: 'Good', rank: 3 };
       if (peer.quality === 'poor')      return { key: 'bad', label: 'Poor', rank: 0.5 };
       if (peer.quality === 'lost')      return { key: 'bad', label: 'Disconnected', rank: 0 };
+      // The media server has not measured this student yet (listen-only students often stay at
+      // "unknown"), but they ARE in the room, so they are connected.
+      if (peer.quality === 'unknown' && peer.state === 'connected') return { key: 'good', label: 'Connected', rank: 2.5 };
       return { key: 'connecting', label: 'Connecting…', rank: 1 };
     }
     var st = peer.state;
@@ -428,6 +453,7 @@ var BroadcastScreen = {
 
   _renderRoster: function() {
     var self = this;
+    this._updateCounts();
     var list = document.getElementById('studentsList');
     if (!list) return;
 
@@ -441,7 +467,7 @@ var BroadcastScreen = {
       if (!prev || j > self._toDate(prev.joinedAt)) latest[r.studentId] = r;
     });
 
-    var liveIds = Object.keys(this._liveUids);
+    var liveIds = Object.keys(this._liveUids).filter(function(u) { return !self._isGhost(u, self._liveUids[u]); });
     this._ensureUsers(liveIds.filter(function(u) { return !latest[u]; }));
 
     var q = ((document.getElementById('studentSearch') || {}).value || '').trim().toLowerCase();
