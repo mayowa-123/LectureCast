@@ -508,3 +508,132 @@ window.lcSweepStaleRooms = function () {
   setTimeout(run, 9000);
   setInterval(run, 60000);
 };
+
+
+/* ── Account gate ────────────────────────────────────────────────────────────
+   Shows a full-screen notice instead of the page when:
+   - a lecturer has not been approved yet (or was rejected / had access removed), on lecturer pages
+   - an account has been suspended, on any page
+   The saved copy of the profile can be out of date, so it is re-checked against the real profile
+   (and the page reloads by itself as soon as the lecturer is approved). The real enforcement is
+   in the server and the database rules; this screen just explains what is going on.        */
+var AccountGate = {
+  _lecturerPages: ['lecturer-dashboard.html', 'lecturer-rooms.html', 'broadcaster.html',
+                   'lecturer-attendance.html', 'analytics.html', 'ai-assistant.html'],
+  _openPages: ['', 'index.html', 'login.html', 'signup.html'],
+
+  _page: function() {
+    return (window.location.pathname.split('/').pop() || 'index.html').toLowerCase();
+  },
+  _profile: function() {
+    try { return JSON.parse(sessionStorage.getItem('lc_demo_user') || 'null'); } catch (e) { return null; }
+  },
+  /** Returns 'suspended' | 'pending' | 'rejected' | 'revoked' | null */
+  _blocked: function(p) {
+    if (!p || this._openPages.indexOf(this._page()) !== -1) return null;
+    if (p.suspended === true) return 'suspended';
+    if (p.role === 'lecturer' && p.lecturerApproved === false &&
+        this._lecturerPages.indexOf(this._page()) !== -1) {
+      return (p.lecturerStatus === 'rejected' || p.lecturerStatus === 'revoked') ? p.lecturerStatus : 'pending';
+    }
+    return null;
+  },
+
+  init: function() {
+    var p = this._profile();
+    var why = this._blocked(p);
+    if (!why) return;
+    this._show(why, p);          // show at once so the page never flashes
+    this.refresh(false);         // then double-check with the real profile
+  },
+
+  refresh: function(manual) {
+    var self = this;
+    var fb = window.LectureCastFirebase;
+    if (!window._lcFirebaseConfigured || !fb) return Promise.resolve();
+    return new Promise(function(resolve) {
+      var off = fb.auth.onAuthStateChanged(async function(user) {
+        if (typeof off === 'function') off();
+        try {
+          if (user) {
+            var snap = await fb.db.collection(fb.Collections.USERS).doc(user.uid).get();
+            if (snap.exists) {
+              var data = snap.data();
+              sessionStorage.setItem('lc_demo_user', JSON.stringify(data));
+              var why = self._blocked(data);
+              if (!why) {
+                if (document.getElementById('lcGate')) window.location.reload();
+              } else {
+                self._show(why, data);
+                if (manual && window.Toast && Toast.show) Toast.show('Still waiting for approval', 'info');
+              }
+            }
+          }
+        } catch (e) {}
+        resolve();
+      });
+    });
+  },
+
+  _hide: function() {
+    var el = document.getElementById('lcGate');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  },
+
+  _show: function(why, p) {
+    var self = this;
+    this._hide();
+    var titles = {
+      pending:   'Waiting for approval',
+      rejected:  'Lecturer request not approved',
+      revoked:   'Lecturer access removed',
+      suspended: 'Account suspended'
+    };
+    var texts = {
+      pending:   'We check every lecturer before they can create and broadcast classes. You will be able to continue as soon as you are approved.',
+      rejected:  'Your request to be a lecturer was not approved.',
+      revoked:   'Your lecturer access has been removed.',
+      suspended: 'This account has been suspended.'
+    };
+    var note = why === 'suspended' ? (p && p.suspendedReason) : (p && p.lecturerReviewNote);
+
+    var box = document.createElement('div');
+    box.id = 'lcGate';
+    box.setAttribute('role', 'alertdialog');
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;' +
+      'padding:24px;background:linear-gradient(160deg,#2a1457,#4b2a8a);font-family:inherit;';
+
+    var card = document.createElement('div');
+    card.style.cssText = 'max-width:380px;width:100%;background:#fff;color:#241b3a;border-radius:20px;padding:28px 22px;' +
+      'text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35);border-top:5px solid #d4a63a;';
+
+    function add(tag, text, css) {
+      var e = document.createElement(tag); e.textContent = text; e.style.cssText = css || ''; card.appendChild(e); return e;
+    }
+    add('div', why === 'pending' ? '⏳' : '🔒', 'font-size:44px;line-height:1;margin-bottom:10px;');
+    add('h2', titles[why], 'margin:0 0 10px;font-size:20px;');
+    add('p', texts[why], 'margin:0 0 12px;font-size:14px;line-height:1.5;color:#4a3f66;');
+    if (note) add('p', 'Note: ' + note, 'margin:0 0 12px;font-size:13px;line-height:1.5;color:#6b5f86;background:#f4f0fb;border-radius:10px;padding:10px;');
+    add('p', 'Need help? Contact your LectureCast administrator.', 'margin:0 0 18px;font-size:12px;color:#8a80a3;');
+
+    function button(label, primary, onclick) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = label; b.onclick = onclick;
+      b.style.cssText = 'display:block;width:100%;margin-top:10px;padding:13px;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;border:0;' +
+        (primary ? 'background:#4b2a8a;color:#fff;' : 'background:#efe9fb;color:#4b2a8a;');
+      card.appendChild(b); return b;
+    }
+    if (why !== 'suspended') {
+      var chk = button('Check again', true, function() {
+        chk.disabled = true; chk.textContent = 'Checking…';
+        self.refresh(true).then(function() { chk.disabled = false; chk.textContent = 'Check again'; });
+      });
+    }
+    button('Log out', why === 'suspended', function() { signOut(); });
+
+    box.appendChild(card);
+    document.body.appendChild(box);
+  }
+};
+window.AccountGate = AccountGate;
+document.addEventListener('DOMContentLoaded', function() { AccountGate.init(); });
