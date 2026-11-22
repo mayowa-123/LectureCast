@@ -601,26 +601,26 @@ var AccountGate = {
     box.id = 'lcGate';
     box.setAttribute('role', 'alertdialog');
     box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;' +
-      'padding:24px;background:linear-gradient(160deg,#2a1457,#4b2a8a);font-family:inherit;';
+      'padding:24px;background:#f5f7fa;font-family:inherit;';
 
     var card = document.createElement('div');
-    card.style.cssText = 'max-width:380px;width:100%;background:#fff;color:#241b3a;border-radius:20px;padding:28px 22px;' +
-      'text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35);border-top:5px solid #d4a63a;';
+    card.style.cssText = 'max-width:380px;width:100%;background:#fff;color:#11181c;border-radius:20px;padding:28px 22px;' +
+      'text-align:center;box-shadow:0 8px 30px rgba(16,42,67,.12);border:1px solid #e2e5e7;border-top:5px solid #0a6aa8;';
 
     function add(tag, text, css) {
       var e = document.createElement(tag); e.textContent = text; e.style.cssText = css || ''; card.appendChild(e); return e;
     }
     add('div', why === 'pending' ? '⏳' : '🔒', 'font-size:44px;line-height:1;margin-bottom:10px;');
     add('h2', titles[why], 'margin:0 0 10px;font-size:20px;');
-    add('p', texts[why], 'margin:0 0 12px;font-size:14px;line-height:1.5;color:#4a3f66;');
-    if (note) add('p', 'Note: ' + note, 'margin:0 0 12px;font-size:13px;line-height:1.5;color:#6b5f86;background:#f4f0fb;border-radius:10px;padding:10px;');
-    add('p', 'Need help? Contact your LectureCast administrator.', 'margin:0 0 18px;font-size:12px;color:#8a80a3;');
+    add('p', texts[why], 'margin:0 0 12px;font-size:14px;line-height:1.5;color:#41494f;');
+    if (note) add('p', 'Note: ' + note, 'margin:0 0 12px;font-size:13px;line-height:1.5;color:#41494f;background:#e7f1f9;border-radius:10px;padding:10px;');
+    add('p', 'Need help? Contact your LectureCast administrator.', 'margin:0 0 18px;font-size:12px;color:#687076;');
 
     function button(label, primary, onclick) {
       var b = document.createElement('button');
       b.type = 'button'; b.textContent = label; b.onclick = onclick;
       b.style.cssText = 'display:block;width:100%;margin-top:10px;padding:13px;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;border:0;' +
-        (primary ? 'background:#4b2a8a;color:#fff;' : 'background:#efe9fb;color:#4b2a8a;');
+        (primary ? 'background:#0a6aa8;color:#fff;' : 'background:#e7f1f9;color:#0a6aa8;');
       card.appendChild(b); return b;
     }
     if (why !== 'suspended') {
