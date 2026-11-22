@@ -105,8 +105,13 @@ def create_token():
     user = user_snap.to_dict() if user_snap.exists else {}
     name = (user.get('fullName') or decoded.get('name') or 'Participant')[:60]
 
+    if user.get('suspended') is True:
+        return _err('suspended', 'This account has been suspended.', 403)
+
     # ── Decide what this person may do ───────────────────────
     if room.get('lecturerId') == uid:
+        if user.get('lecturerApproved') is False:
+            return _err('not_approved', 'Your lecturer account is not approved.', 403)
         role = 'lecturer'
         can_publish = True
     else:
