@@ -2,23 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="theme-color" content="#ffffff" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
   <title>LectureCast Admin</title>
   <style>
     :root {
-      --bg: #f5f2fb; --card: #ffffff; --ink: #241b3a; --muted: #6b5f86; --line: #e6e0f3;
-      --brand: #4b2a8a; --brand-soft: #efe9fb; --gold: #d4a63a;
-      --ok: #1f8f55; --ok-soft: #e3f6ec; --warn: #b7791f; --warn-soft: #fdf3dc;
-      --bad: #c0392b; --bad-soft: #fde8e5; --info-soft: #e8eefc; --info: #2f5bd2;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #14101f; --card: #1f1930; --ink: #efeafb; --muted: #a79dc4; --line: #322a4a;
-        --brand: #a98bf0; --brand-soft: #2b2145; --gold: #e0b653;
-        --ok: #4cc58a; --ok-soft: #14301f; --warn: #e6b04a; --warn-soft: #33270f;
-        --bad: #ff7b6b; --bad-soft: #3a1a17; --info-soft: #17254a; --info: #8fb0ff;
-      }
+      color-scheme: light;
+      --bg: #f5f7fa; --card: #ffffff; --ink: #11181c; --muted: #687076; --line: #e2e5e7;
+      --brand: #0a6aa8; --brand-dark: #07548a; --brand-soft: #e7f1f9; --gold: #0a6aa8;
+      --ok: #16a34a; --ok-soft: #dcfce7; --warn: #b45309; --warn-soft: #fef3c7;
+      --bad: #dc2626; --bad-soft: #fee2e2; --info-soft: #eef2f6; --info: #475467;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body { margin: 0; background: var(--bg); color: var(--ink);
@@ -26,19 +20,19 @@
     body { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
     .hidden { display: none !important; }
     header.top { position: sticky; top: 0; z-index: 20; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
-      background: linear-gradient(160deg, #2a1457, #4b2a8a); color: #fff; display: flex; align-items: center; gap: 10px; }
-    header.top h1 { font-size: 17px; margin: 0; flex: 1; }
-    header.top h1 span { color: var(--gold); }
-    header.top .who { font-size: 11px; opacity: .8; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      background: #fff; color: var(--ink); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+    header.top h1 { font-size: 17px; margin: 0; flex: 1; color: var(--brand); }
+    header.top h1 span { color: var(--ink); font-weight: 500; }
+    header.top .who { font-size: 11px; color: var(--muted); max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     main { padding: 14px 14px 20px; max-width: 760px; margin: 0 auto; }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(16,42,67,.06); }
     .card h2 { margin: 0 0 8px; font-size: 16px; }
     .muted { color: var(--muted); }
     .small { font-size: 12px; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
     .stat b { display: block; font-size: 24px; }
-    .stat.hot { border-color: var(--gold); background: var(--warn-soft); }
+    .stat.hot { border-color: #f59e0b; background: var(--warn-soft); }
     .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin: 0 -2px 8px; }
     .chip { flex: 0 0 auto; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card);
       color: var(--ink); font-size: 13px; cursor: pointer; }
@@ -67,7 +61,7 @@
     .item .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .item .actions button { flex: 1 1 auto; }
     .empty { text-align: center; padding: 28px 10px; color: var(--muted); }
-    .banner { border-radius: 14px; padding: 12px; margin-bottom: 12px; background: var(--warn-soft); color: var(--ink); border: 1px solid var(--gold); }
+    .banner { border-radius: 14px; padding: 12px; margin-bottom: 12px; background: var(--warn-soft); color: var(--ink); border: 1px solid #f59e0b; }
     .banner p { margin: 0 0 10px; }
     .kv { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
     .kv:last-child { border-bottom: 0; }
@@ -81,16 +75,16 @@
     nav.tabs button .ic { display: block; font-size: 19px; line-height: 1.2; }
     nav.tabs button.on { color: var(--brand); }
     nav.tabs .count { position: absolute; top: 4px; left: 54%; background: var(--bad); color: #fff; font-size: 10px; border-radius: 999px; padding: 1px 6px; }
-    .sheet-bg { position: fixed; inset: 0; z-index: 50; background: rgba(15, 8, 30, .55); display: flex; align-items: flex-end; justify-content: center; }
+    .sheet-bg { position: fixed; inset: 0; z-index: 50; background: rgba(17, 24, 28, .5); display: flex; align-items: flex-end; justify-content: center; }
     .sheet { width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; background: var(--card); color: var(--ink);
-      border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px)); border-top: 4px solid var(--gold); }
+      border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px)); border-top: 4px solid var(--brand); }
     .sheet h3 { margin: 0 0 6px; }
     .center { min-height: 70vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
     .center .card { max-width: 420px; width: 100%; text-align: center; }
     code.uid { display: block; background: var(--brand-soft); color: var(--brand); padding: 10px; border-radius: 10px; margin: 10px 0;
       word-break: break-all; font-size: 13px; user-select: all; }
     #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(90px + env(safe-area-inset-bottom, 0px)); z-index: 90;
-      background: #241b3a; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: 88vw; }
+      background: #11181c; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: 88vw; }
     #toast.err { background: var(--bad); }
   </style>
 </head>
@@ -98,7 +92,7 @@
   <header class="top">
     <h1>LectureCast <span>Admin</span></h1>
     <div class="who" id="who"></div>
-    <button class="ghost" id="refreshBtn" style="color:#fff;border-color:rgba(255,255,255,.4);padding:7px 10px" title="Refresh">⟳</button>
+    <button class="ghost" id="refreshBtn" style="padding:7px 10px" title="Refresh">⟳</button>
   </header>
 
   <!-- Shown for sign-in / setup / not-an-admin messages -->
