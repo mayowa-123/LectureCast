@@ -105,6 +105,12 @@ def require_lecturer(f):
 
             if profile.get('role') != 'lecturer':
                 return error_response('Only lecturers can do this', 403)
+            if profile.get('suspended') is True:
+                return error_response('This account has been suspended', 403)
+            # Explicit False only: older lecturer accounts have no value until they are approved
+            # once from the admin page, and must not be locked out before that.
+            if profile.get('lecturerApproved') is False:
+                return error_response('Your lecturer account is waiting for approval', 403)
 
             request.current_user    = user
             request.current_profile = profile
