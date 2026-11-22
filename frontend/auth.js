@@ -448,6 +448,12 @@ var SignupModule = {
         }
       };
 
+      // A NEW lecturer account starts as "waiting for approval". (An existing profile is never
+      // touched here, so an already-approved lecturer is not reset.)
+      if (this.data.role === 'lecturer' && !(this.googleUser && this._existingProfile)) {
+        profile.lecturerApproved = false;
+      }
+
       // Keep an existing Google profile's settings and join date
       if (this.googleUser && this._existingProfile) {
         delete profile.preferences;
