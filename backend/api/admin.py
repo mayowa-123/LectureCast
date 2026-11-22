@@ -117,6 +117,7 @@ def _user_row(uid, d):
         'fullName':         d.get('fullName') or '',
         'email':            d.get('email') or '',
         'role':             d.get('role') or 'student',
+        'roleMissing':      not d.get('role'),
         'university':       d.get('university') or '',
         'faculty':          d.get('faculty') or '',
         'department':       d.get('department') or '',
@@ -204,6 +205,7 @@ def stats():
             'rooms':            _count(db.collection('rooms')),
             'liveNow':          _count(db.collection('rooms').where('status', '==', 'live')),
             'attendanceRecords': _count(db.collection('attendance')),
+            'openReports':      _count(db.collection('reports').where('status', '==', 'new')),
         }
         return success_response(data=data)
     except Exception as e:
@@ -442,8 +444,9 @@ def set_role(uid):
         snap = ref.get()
         if not snap.exists:
             return error_response('User not found', 404)
-        before = (snap.to_dict() or {}).get('role') or 'student'
-        if before == role:
+        current = snap.to_dict() or {}
+        before = current.get('role') or 'student'
+        if before == role and current.get('role'):          # an account with no role saved can still be fixed
             return error_response('Already a %s' % role, 400)
 
         updates = {'role': role}
@@ -575,6 +578,88 @@ def end_room(room_id):
         return success_response(data={'roomId': room_id, 'ended': bool(ended)}, message='Class ended')
     except Exception as e:
         return safe_error(e, 'Could not end class')
+
+
+# ── Reports (problems sent in by users) ───────────────────
+REPORT_STATUSES = ('new', 'in_progress', 'resolved')
+
+
+@admin_bp.route('/reports', methods=['GET'])
+@admin_required
+def list_reports():
+    try:
+        status = (request.args.get('status') or 'new').lower()
+        q = _text(request.args.get('q'), 80).lower()
+        db = get_firestore()
+        counts = {s: 0 for s in REPORT_STATUSES}
+        rows = []
+        for doc in db.collection('reports').limit(500).stream():
+            d = doc.to_dict() or {}
+            st = d.get('status') if d.get('status') in REPORT_STATUSES else 'new'
+            counts[st] += 1
+            if status != 'all' and st != status:
+                continue
+            row = {
+                'id':            doc.id,
+                'status':        st,
+                'category':      d.get('category') or 'other',
+                'categoryLabel': d.get('categoryLabel') or 'Other',
+                'message':       d.get('message') or '',
+                'userId':        d.get('userId') or '',
+                'userName':      d.get('userName') or '',
+                'email':         d.get('email') or '',
+                'role':          d.get('role') or '',
+                'university':    d.get('university') or '',
+                'roomId':        d.get('roomId') or '',
+                'roomLabel':     d.get('roomLabel') or '',
+                'lastError':     d.get('lastError') or '',
+                'clientInfo':    d.get('clientInfo') or {},
+                'userAgent':     d.get('userAgent') or '',
+                'adminNote':     d.get('adminNote') or '',
+                'createdAt':     _iso(d.get('createdAt')),
+                'updatedAt':     _iso(d.get('updatedAt')),
+            }
+            hay = ' '.join([row['message'], row['userName'], row['email'], row['categoryLabel'],
+                            row['roomLabel'], row['lastError'], row['university']]).lower()
+            if all(part in hay for part in q.split()):
+                rows.append(row)
+        _sort_newest(rows)
+        return success_response(data={'reports': rows[:100], 'total': len(rows), 'counts': counts})
+    except Exception as e:
+        return safe_error(e, 'Could not load reports')
+
+
+@admin_bp.route('/reports/<report_id>/update', methods=['POST'])
+@admin_required
+def update_report(report_id):
+    try:
+        body = request.get_json(silent=True) or {}
+        status = body.get('status')
+        has_note = 'note' in body
+        if status is None and not has_note:
+            return error_response('Nothing to update', 400)
+        if status is not None and status not in REPORT_STATUSES:
+            return error_response('Status must be new, in_progress or resolved', 400)
+
+        db = get_firestore()
+        ref = db.collection('reports').document(report_id)
+        if not ref.get().exists:
+            return error_response('Report not found', 404)
+
+        updates = {'updatedAt': fb_firestore.SERVER_TIMESTAMP, 'handledBy': request.admin['uid']}
+        if status is not None:
+            updates['status'] = status
+        note = ''
+        if has_note:
+            note = _text(body.get('note'), 500)
+            updates['adminNote'] = note          # this text is shown to the person who reported
+        ref.update(updates)
+
+        _audit('report_update', target=report_id, details={'status': status, 'note': note} if has_note
+               else {'status': status})
+        return success_response(data={'id': report_id}, message='Report updated')
+    except Exception as e:
+        return safe_error(e, 'Could not update report')
 
 
 # ── Health ────────────────────────────────────────────────
