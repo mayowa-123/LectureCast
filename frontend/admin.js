@@ -51,7 +51,18 @@
     return [{ a: 'approve', l: 'Approve', c: 'ok' }, { a: 'reject', l: 'Reject', c: 'bad' }];   // pending / unreviewed
   }
 
+  // A short, readable summary of a phone/browser from its User-Agent text
+  function uaShort(ua) {
+    ua = String(ua || '');
+    var os = (ua.match(/Android [\d.]+/) || ua.match(/iPhone OS [\d_]+/) || ua.match(/Windows NT [\d.]+/) || ua.match(/Mac OS X [\d_]+/) || [''])[0].replace(/_/g, '.');
+    var br = /SamsungBrowser\/[\d.]+/.test(ua) ? 'Samsung Browser' : /OPR\/|Opera/.test(ua) ? 'Opera' :
+             /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' :
+             /Safari\//.test(ua) ? 'Safari' : '';
+    return [os, br].filter(Boolean).join(' · ');
+  }
+
   var ACTION_TEXT = {
+    report_update: 'updated a report',
     lecturer_approved: 'approved lecturer', lecturer_rejected: 'rejected lecturer', lecturer_revoked: 'revoked lecturer',
     lecturers_approve_existing: 'approved existing lecturers', user_suspend: 'suspended user',
     user_reactivate: 'reactivated user', user_signout: 'signed user out everywhere',
@@ -60,12 +71,12 @@
 
   // For tests (Node); harmless in the browser
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { esc: esc, fmtDate: fmtDate, ago: ago, badge: badge, lecturerActions: lecturerActions, ACTION_TEXT: ACTION_TEXT };
+    module.exports = { esc: esc, fmtDate: fmtDate, ago: ago, badge: badge, lecturerActions: lecturerActions, ACTION_TEXT: ACTION_TEXT, uaShort: uaShort };
   }
   if (typeof document === 'undefined') return;
 
   // ── state ────────────────────────────────────────────────
-  var state = { me: null, tab: 'overview', lecStatus: 'pending', userRole: '', userSuspended: false };
+  var state = { me: null, tab: 'overview', lecStatus: 'pending', userRole: '', userSuspended: false, repStatus: 'new', reports: {} };
   var toastTimer = null, liveTimer = null;
 
   function toast(msg, isErr) {
@@ -175,7 +186,7 @@
   // ── tabs ─────────────────────────────────────────────────
   function showTab(name) {
     state.tab = name;
-    ['overview', 'lecturers', 'users', 'classes', 'activity'].forEach(function (t) {
+    ['overview', 'lecturers', 'users', 'classes', 'reports', 'activity'].forEach(function (t) {
       $('tab-' + t).classList.toggle('hidden', t !== name);
     });
     Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) {
@@ -190,7 +201,14 @@
     else if (state.tab === 'lecturers') loadLecturers();
     else if (state.tab === 'users') loadUsers();
     else if (state.tab === 'classes') loadClasses();
+    else if (state.tab === 'reports') loadReports();
     else if (state.tab === 'activity') loadAudit();
+  }
+
+  function setOpenReports(n) {
+    var c = $('repCount');
+    c.textContent = n;
+    c.classList.toggle('hidden', !n);
   }
 
   function setPending(n) {
@@ -210,12 +228,13 @@
         ['Students', s.students], ['Lecturers', s.lecturers],
         ['Waiting approval', s.pendingLecturers, s.pendingLecturers > 0], ['Live now', s.liveNow],
         ['Classes', s.rooms], ['Attendance records', s.attendanceRecords],
-        ['Suspended', s.suspended]
+        ['Open reports', s.openReports, s.openReports > 0], ['Suspended', s.suspended]
       ];
       grid.innerHTML = cells.map(function (c) {
         return '<div class="stat' + (c[2] ? ' hot' : '') + '"><b>' + esc(c[1]) + '</b><span class="muted small">' + esc(c[0]) + '</span></div>';
       }).join('');
       setPending(s.pendingLecturers);
+      setOpenReports(s.openReports);
       var banner = $('pendingBanner');
       banner.classList.toggle('hidden', !s.pendingLecturers);
       $('pendingBannerText').textContent = s.pendingLecturers + (s.pendingLecturers === 1 ? ' lecturer is' : ' lecturers are') + ' waiting for approval.';
@@ -329,7 +348,7 @@
       if (!d.users.length) { list.innerHTML = '<div class="empty">No users found.</div>'; return; }
       list.innerHTML = d.users.map(function (u) {
         return '<button class="item" data-open="' + esc(u.uid) + '">' +
-          '<div class="t">' + esc(u.fullName || '(no name)') + ' ' + badge(u.role, u.role) + (u.suspended ? ' ' + badge('suspended', 'suspended') : '') + '</div>' +
+          '<div class="t">' + esc(u.fullName || '(no name)') + ' ' + badge(u.role, u.role) + (u.roleMissing ? ' ' + badge('no role saved', 'pending') : '') + (u.suspended ? ' ' + badge('suspended', 'suspended') : '') + '</div>' +
           '<div class="muted small">' + esc(u.email) + '</div>' +
           '<div class="small" style="margin-top:4px">' + esc(u.university) + (u.department ? ' · ' + esc(u.department) : '') + '</div></button>';
       }).join('') + (d.total > d.users.length ? '<div class="muted small" style="text-align:center">Showing ' + d.users.length + ' of ' + d.total + '. Search to narrow down.</div>' : '');
@@ -344,7 +363,7 @@
       var a = u.auth;
       body.innerHTML =
         '<h3>' + esc(u.fullName || '(no name)') + '</h3>' +
-        '<div style="margin-bottom:8px">' + badge(u.role, u.role) + (u.lecturerStatus ? ' ' + badge(u.lecturerStatus, u.lecturerStatus) : '') + (u.suspended ? ' ' + badge('suspended', 'suspended') : '') + '</div>' +
+        '<div style="margin-bottom:8px">' + badge(u.role, u.role) + (u.roleMissing ? ' ' + badge('no role saved', 'pending') : '') + (u.lecturerStatus ? ' ' + badge(u.lecturerStatus, u.lecturerStatus) : '') + (u.suspended ? ' ' + badge('suspended', 'suspended') : '') + '</div>' +
         kv('Email', u.email) + kv('University', u.university) + kv('Faculty', u.faculty) + kv('Department', u.department) +
         kv(u.role === 'lecturer' ? 'Staff ID' : 'Matric no.', u.role === 'lecturer' ? u.staffId : u.studentId) +
         kv('Joined', fmtDate(u.createdAt)) + kv('Last sign-in', a ? (a.lastSignIn ? fmtDate(a.lastSignIn) : 'Never') : '—') +
@@ -354,6 +373,7 @@
           '<div class="actions" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">' +
           (u.suspended ? '<button class="ok" data-uact="reactivate">Reactivate</button>' : '<button class="bad" data-uact="suspend">Suspend</button>') +
           '<button data-uact="signout">Sign out everywhere</button>' +
+          (u.roleMissing ? '<button class="primary" data-uact="fixrole">Save role: student</button>' : '') +
           '<button data-uact="role">Make ' + (u.role === 'lecturer' ? 'student' : 'lecturer') + '</button>' +
           '<button class="bad" data-uact="delete">Delete</button></div>') +
         '<button class="ghost" style="width:100%;margin-top:12px" id="sheetClose">Close</button>';
@@ -380,6 +400,8 @@
         var s = await ask({ title: 'Sign out everywhere?', text: 'They will have to sign in again on every device.', confirm: 'Sign out' });
         if (!s) return;
         await api(path + 'signout', { method: 'POST', body: {} }); toast('Signed out everywhere');
+      } else if (act === 'fixrole') {
+        await api(path + 'role', { method: 'POST', body: { role: 'student' } }); toast('Role saved as student');
       } else if (act === 'role') {
         var to = u.role === 'lecturer' ? 'student' : 'lecturer';
         var c = await ask({ title: 'Make this user a ' + to + '?', text: to === 'lecturer' ? 'They are approved as a lecturer straight away.' : 'They lose lecturer access and any live class is ended.', confirm: 'Make ' + to, danger: to === 'student' });
@@ -437,6 +459,80 @@
     catch (e) { fail(e); }
   }
 
+  // ── reports ──────────────────────────────────────────────
+  var REPORT_STATUS_TEXT = { 'new': 'New', 'in_progress': 'In progress', 'resolved': 'Resolved' };
+  var REPORT_BADGE = { 'new': 'pending', 'in_progress': 'other', 'resolved': 'approved' };
+
+  async function loadReports() {
+    var list = $('repList');
+    list.innerHTML = '<div class="empty">Loading…</div>';
+    try {
+      var q = encodeURIComponent($('repSearch').value.trim());
+      var d = await api('/reports?status=' + encodeURIComponent(state.repStatus) + '&q=' + q);
+      var c = d.counts || {};
+      renderChips($('repChips'), [
+        ['new', 'New (' + (c['new'] || 0) + ')'], ['in_progress', 'In progress (' + (c.in_progress || 0) + ')'],
+        ['resolved', 'Resolved (' + (c.resolved || 0) + ')'], ['all', 'All']
+      ], state.repStatus, 'data-rs');
+      setOpenReports(c['new'] || 0);
+      state.reports = {};
+      d.reports.forEach(function (r) { state.reports[r.id] = r; });
+      list.innerHTML = d.reports.length ? d.reports.map(reportCard).join('') : '<div class="empty">No reports here.</div>';
+    } catch (e) { list.innerHTML = '<div class="empty">Could not load.</div>'; fail(e); }
+  }
+
+  function reportCard(r) {
+    var ci = r.clientInfo || {}, device = [];
+    if (ci.viewport) device.push(ci.viewport);
+    if (ci.installed) device.push(ci.installed);
+    if (ci.online) device.push(ci.online);
+    var ua = uaShort(r.userAgent);
+    if (ua) device.push(ua);
+    return '<div class="item">' +
+      '<div class="t">' + esc(r.categoryLabel) + ' ' + badge(REPORT_STATUS_TEXT[r.status] || r.status, REPORT_BADGE[r.status] || 'other') + '</div>' +
+      '<div class="small" style="margin:6px 0;white-space:pre-wrap;word-break:break-word">' + esc(r.message) + '</div>' +
+      '<div class="muted small">' + esc(r.userName || '(no name)') + ' · ' + esc(r.role) + ' · ' + esc(r.email) + '</div>' +
+      (r.university ? '<div class="muted small">' + esc(r.university) + '</div>' : '') +
+      (r.roomLabel ? '<div class="muted small">Class: ' + esc(r.roomLabel) + '</div>' : '') +
+      (r.lastError ? '<div class="small" style="margin-top:4px;color:var(--bad)">Error seen: ' + esc(r.lastError) + '</div>' : '') +
+      (device.length ? '<div class="muted small">Device: ' + esc(device.join(' · ')) + '</div>' : '') +
+      (r.adminNote ? '<div class="small" style="margin-top:6px"><b>Your reply:</b> ' + esc(r.adminNote) + '</div>' : '') +
+      '<div class="muted small" style="margin-top:4px">' + esc(fmtDate(r.createdAt)) + '</div>' +
+      '<div class="actions"><button class="primary" data-rep="' + esc(r.id) + '">Reply / update</button>' +
+      (r.status !== 'resolved' ? '<button class="ok" data-repres="' + esc(r.id) + '">Mark resolved</button>' : '') +
+      '<button class="ghost" data-repuser="' + esc(r.userId) + '">User</button></div></div>';
+  }
+
+  function openReportSheet(id) {
+    var r = state.reports[id];
+    if (!r) return;
+    var body = openSheet(
+      '<h3>' + esc(r.categoryLabel) + '</h3>' +
+      '<p class="muted small" style="margin:0 0 10px;white-space:pre-wrap;word-break:break-word">' + esc(r.message) + '</p>' +
+      '<label class="small muted">Status</label>' +
+      '<select id="repStatusSel"><option value="new">New</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select>' +
+      '<label class="small muted">Reply (the person who reported will see this)</label>' +
+      '<textarea id="repNote" rows="4" maxlength="500" placeholder="For example: We fixed this. Please try again."></textarea>' +
+      '<div class="row" style="margin-top:6px"><button class="ghost" id="repCancel">Cancel</button><button class="primary" id="repSave">Save</button></div>');
+    body.querySelector('#repStatusSel').value = r.status;
+    body.querySelector('#repNote').value = r.adminNote || '';
+    body.querySelector('#repCancel').onclick = closeSheet;
+    body.querySelector('#repSave').onclick = async function () {
+      var payload = { status: body.querySelector('#repStatusSel').value, note: body.querySelector('#repNote').value.trim() };
+      try {
+        await api('/reports/' + encodeURIComponent(id) + '/update', { method: 'POST', body: payload });
+        closeSheet(); toast('Report updated'); loadReports();
+      } catch (e) { fail(e); }
+    };
+  }
+
+  async function resolveReport(id) {
+    try {
+      await api('/reports/' + encodeURIComponent(id) + '/update', { method: 'POST', body: { status: 'resolved' } });
+      toast('Marked resolved'); loadReports();
+    } catch (e) { fail(e); }
+  }
+
   // ── activity ─────────────────────────────────────────────
   async function loadAudit() {
     var list = $('auditList');
@@ -479,6 +575,10 @@
         loadUsers(); return;
       }
       var act = ev.target.closest('[data-act]'); if (act) { lecturerAction(act.getAttribute('data-act'), act.getAttribute('data-uid')); return; }
+      var rs = ev.target.closest('[data-rs]'); if (rs) { state.repStatus = rs.getAttribute('data-rs'); loadReports(); return; }
+      var rep = ev.target.closest('[data-rep]'); if (rep) { openReportSheet(rep.getAttribute('data-rep')); return; }
+      var repres = ev.target.closest('[data-repres]'); if (repres) { resolveReport(repres.getAttribute('data-repres')); return; }
+      var repuser = ev.target.closest('[data-repuser]'); if (repuser) { openUser(repuser.getAttribute('data-repuser')); return; }
       var open = ev.target.closest('[data-open]'); if (open) { openUser(open.getAttribute('data-open')); return; }
       var end = ev.target.closest('[data-end]'); if (end) { endClass(end.getAttribute('data-end'), end.getAttribute('data-name')); return; }
     });
@@ -486,6 +586,7 @@
     $('lecSearch').addEventListener('input', debounce(loadLecturers, 350));
     $('userSearch').addEventListener('input', debounce(loadUsers, 350));
     $('roomSearch').addEventListener('input', debounce(loadRooms, 350));
+    $('repSearch').addEventListener('input', debounce(loadReports, 350));
     boot();
   });
 })();
