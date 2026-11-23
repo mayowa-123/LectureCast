@@ -115,8 +115,11 @@ def create_token():
         role = 'lecturer'
         can_publish = True
     else:
-        if user.get('role') != 'student':
-            return _err('forbidden', 'Only students can join this class.', 403)
+        # Same rule as the rest of the app: an account with no role saved counts as a student.
+        account_role = str(user.get('role') or 'student').strip().lower()
+        if account_role != 'student':
+            return _err('forbidden',
+                        'Only students can join this class. This account is set as "%s".' % account_role[:20], 403)
         if room.get('status') != 'live':
             return _err('not_live', 'This class is not live right now.', 403)
 
