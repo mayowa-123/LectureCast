@@ -241,6 +241,13 @@ var ListeningScreen = {
       // Clean up a half-finished connection so the next tap starts fresh
       try { Promise.resolve(Listener.leave()).catch(function() {}); } catch (e) {}
       reset();
+      // Remember what went wrong so "Report a problem" can attach it
+      try {
+        sessionStorage.setItem('lc_last_error', JSON.stringify({
+          message: String((err && err.message) || 'Could not connect').slice(0, 200),
+          roomId: self.roomId || '', at: Date.now()
+        }));
+      } catch (e) {}
       Toast.error('Could not connect: ' + (err.message || 'Check your connection.'));
     }
   },
