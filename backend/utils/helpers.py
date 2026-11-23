@@ -148,7 +148,7 @@ def require_student(f):
 
             profile = user_doc.to_dict()
 
-            if profile.get('role') != 'student':
+            if str(profile.get('role') or 'student').strip().lower() != 'student':
                 return error_response('Only students can do this', 403)
 
             request.current_user    = user
