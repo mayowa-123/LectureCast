@@ -18,6 +18,7 @@ from backend.api.analytics import analytics_bp
 from backend.api.ai        import ai_bp
 from backend.api.livekit   import livekit_bp
 from backend.api.admin     import admin_bp
+from backend.api.reports   import reports_bp
 
 
 def create_app():
@@ -57,6 +58,7 @@ def create_app():
     app.register_blueprint(ai_bp)
     app.register_blueprint(livekit_bp)
     app.register_blueprint(admin_bp,     url_prefix='/api/admin')
+    app.register_blueprint(reports_bp,   url_prefix='/api/reports')
 
     # ── Health check route ────────────────────────────────
     @app.route('/')
