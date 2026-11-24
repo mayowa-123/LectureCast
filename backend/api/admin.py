@@ -470,6 +470,37 @@ def set_role(uid):
         return safe_error(e, 'Could not change role')
 
 
+@admin_bp.route('/users/<uid>/academic', methods=['POST'])
+@admin_required
+def set_academic(uid):
+    """Change a person's university, faculty and department (students ask for this with a report)."""
+    try:
+        body = request.get_json(silent=True) or {}
+        university = _text(body.get('university'), 120)
+        faculty    = _text(body.get('faculty'), 120)
+        department = _text(body.get('department'), 120)
+        if not (university and faculty and department):
+            return error_response('University, faculty and department are all required', 400)
+
+        db = get_firestore()
+        ref = db.collection('users').document(uid)
+        snap = ref.get()
+        if not snap.exists:
+            return error_response('User not found', 404)
+        current = snap.to_dict() or {}
+        label = lambda d: ' · '.join(str(d.get(k) or '—') for k in ('university', 'faculty', 'department'))
+        before = label(current)
+        after = ' · '.join([university, faculty, department])
+        if before == after:
+            return error_response('These details are already saved', 400)
+
+        ref.update({'university': university, 'faculty': faculty, 'department': department})
+        _audit('user_academic_change', target=uid, details={'from': before, 'to': after})
+        return success_response(data={'uid': uid}, message='Details updated')
+    except Exception as e:
+        return safe_error(e, 'Could not update details')
+
+
 @admin_bp.route('/users/<uid>/delete', methods=['POST'])
 @admin_required
 def delete_user(uid):
