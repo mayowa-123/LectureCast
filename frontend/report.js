@@ -27,6 +27,7 @@
     ['audio',      'Audio problem'],
     ['attendance', 'Attendance'],
     ['login',      'Login or account'],
+    ['academic',   'Change my university / faculty / department'],
     ['bug',        'Something is broken'],
     ['idea',       'Suggestion'],
     ['other',      'Other']
