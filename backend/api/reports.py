@@ -29,6 +29,7 @@ CATEGORIES = {
     'audio':      'Audio problem',
     'attendance': 'Attendance problem',
     'login':      'Login or account',
+    'academic':   'Change my university, faculty or department',
     'bug':        'Something is broken',
     'idea':       'Suggestion',
     'other':      'Other',
