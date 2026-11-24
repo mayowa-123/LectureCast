@@ -62,7 +62,7 @@
   }
 
   var ACTION_TEXT = {
-    report_update: 'updated a report',
+    report_update: 'updated a report', user_academic_change: 'changed university / faculty / department',
     lecturer_approved: 'approved lecturer', lecturer_rejected: 'rejected lecturer', lecturer_revoked: 'revoked lecturer',
     lecturers_approve_existing: 'approved existing lecturers', user_suspend: 'suspended user',
     user_reactivate: 'reactivated user', user_signout: 'signed user out everywhere',
@@ -374,6 +374,7 @@
           (u.suspended ? '<button class="ok" data-uact="reactivate">Reactivate</button>' : '<button class="bad" data-uact="suspend">Suspend</button>') +
           '<button data-uact="signout">Sign out everywhere</button>' +
           (u.roleMissing ? '<button class="primary" data-uact="fixrole">Save role: student</button>' : '') +
+          '<button data-uact="academic">Change university / faculty / dept</button>' +
           '<button data-uact="role">Make ' + (u.role === 'lecturer' ? 'student' : 'lecturer') + '</button>' +
           '<button class="bad" data-uact="delete">Delete</button></div>') +
         '<button class="ghost" style="width:100%;margin-top:12px" id="sheetClose">Close</button>';
@@ -400,6 +401,9 @@
         var s = await ask({ title: 'Sign out everywhere?', text: 'They will have to sign in again on every device.', confirm: 'Sign out' });
         if (!s) return;
         await api(path + 'signout', { method: 'POST', body: {} }); toast('Signed out everywhere');
+      } else if (act === 'academic') {
+        openAcademicSheet(u);
+        return;
       } else if (act === 'fixrole') {
         await api(path + 'role', { method: 'POST', body: { role: 'student' } }); toast('Role saved as student');
       } else if (act === 'role') {
@@ -414,6 +418,85 @@
       }
       closeSheet(); loadUsers();
     } catch (e) { fail(e); }
+  }
+
+  // ── change university / faculty / department ─────────────
+  var OTHER = '__other__';
+
+  function academicData() { return window.NIGERIA_UNIVERSITIES || null; }
+
+  function facultiesOf(uni) {
+    var d = academicData(), names = [];
+    if (d && d[uni]) names = Object.keys(d[uni].faculties || {});
+    if (names.indexOf('Faculty of Computing') === -1) names.push('Faculty of Computing');
+    return names.sort();
+  }
+
+  function departmentsOf(uni, fac) {
+    var d = academicData(), list = null;
+    if (d && d[uni] && d[uni].faculties) list = d[uni].faculties[fac] || null;
+    if (!list && fac === 'Faculty of Computing' && window.COMMON_FACULTIES) list = window.COMMON_FACULTIES['Faculty of Computing'] || null;
+    return list ? list.slice().sort() : null;
+  }
+
+  /** Fill a <select> with options (plus the current value if it is not in the list, plus "Other"). */
+  function fillSelect(sel, list, current) {
+    var opts = list.slice();
+    if (current && opts.indexOf(current) === -1) opts.unshift(current);
+    sel.innerHTML = opts.map(function (o) { return '<option value="' + esc(o) + '">' + esc(o) + '</option>'; }).join('') +
+      '<option value="' + OTHER + '">Other (type it)</option>';
+    sel.value = current && opts.indexOf(current) !== -1 ? current : (opts[0] || OTHER);
+  }
+
+  function openAcademicSheet(u) {
+    var body = openSheet(
+      '<h3>Change details</h3>' +
+      '<p class="muted small" style="margin:0 0 10px">' + esc(u.fullName || 'This user') + ' is now: ' +
+        esc([u.university || '—', u.faculty || '—', u.department || '—'].join(' · ')) + '</p>' +
+      '<label class="small muted">University</label><select id="acUni"></select>' +
+      '<input type="text" id="acUniT" class="hidden" maxlength="120" placeholder="Type the university" />' +
+      '<label class="small muted">Faculty</label><select id="acFac"></select>' +
+      '<input type="text" id="acFacT" class="hidden" maxlength="120" placeholder="Type the faculty" />' +
+      '<label class="small muted">Department</label><select id="acDep"></select>' +
+      '<input type="text" id="acDepT" class="hidden" maxlength="120" placeholder="Type the department" />' +
+      '<div class="row" style="margin-top:6px"><button class="ghost" id="acCancel">Cancel</button><button class="primary" id="acSave">Save</button></div>');
+
+    var uni = body.querySelector('#acUni'), fac = body.querySelector('#acFac'), dep = body.querySelector('#acDep');
+    var uniT = body.querySelector('#acUniT'), facT = body.querySelector('#acFacT'), depT = body.querySelector('#acDepT');
+
+    function show(input, on) { input.classList.toggle('hidden', !on); }
+    function value(sel, input) { return sel.value === OTHER ? input.value.trim() : sel.value; }
+
+    function refreshDepartments(keep) {
+      var list = departmentsOf(uni.value === OTHER ? '' : uni.value, fac.value === OTHER ? '' : fac.value);
+      fillSelect(dep, list || [], keep || '');
+      if (!list) dep.value = OTHER;
+      show(depT, dep.value === OTHER);
+    }
+    function refreshFaculties(keep) {
+      fillSelect(fac, uni.value === OTHER ? ['Faculty of Computing'] : facultiesOf(uni.value), keep || '');
+      show(facT, fac.value === OTHER);
+    }
+
+    var names = academicData() ? Object.keys(academicData()).sort() : [];
+    fillSelect(uni, names, u.university || '');
+    show(uniT, uni.value === OTHER);
+    refreshFaculties(u.faculty || '');
+    refreshDepartments(u.department || '');
+
+    uni.addEventListener('change', function () { show(uniT, uni.value === OTHER); refreshFaculties(''); refreshDepartments(''); });
+    fac.addEventListener('change', function () { show(facT, fac.value === OTHER); refreshDepartments(''); });
+    dep.addEventListener('change', function () { show(depT, dep.value === OTHER); });
+
+    body.querySelector('#acCancel').onclick = closeSheet;
+    body.querySelector('#acSave').onclick = async function () {
+      var payload = { university: value(uni, uniT), faculty: value(fac, facT), department: value(dep, depT) };
+      if (!payload.university || !payload.faculty || !payload.department) { toast('Fill in all three', true); return; }
+      try {
+        await api('/users/' + encodeURIComponent(u.uid) + '/academic', { method: 'POST', body: payload });
+        closeSheet(); toast('Details updated'); loadUsers();
+      } catch (e) { fail(e); }
+    };
   }
 
   // ── classes ──────────────────────────────────────────────
