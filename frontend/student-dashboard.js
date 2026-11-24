@@ -1,6 +1,7 @@
 /* ============================================================
-   LectureCast — student-dashboard.js (FIXED - WITH DROPDOWN FILTERS)
-   Complete dashboard with working university/faculty/department dropdowns
+   LectureCast — student-dashboard.js
+   Student home: live classes of the student's own university / faculty / department,
+   join any other class by room code.
    ============================================================ */
 
 var auth = window.LectureCastFirebase.auth;
@@ -19,9 +20,6 @@ var StudentDashboard = {
   _selectedRoom: null,
   _enrolledClasses: [],
   _liveRooms: [],
-  _selectedUniversity: null,
-  _selectedFaculty: null,
-  _selectedDepartment: null,
 
   init: function() {
     if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
@@ -92,7 +90,7 @@ var StudentDashboard = {
     var s = function(id, v) {
       var el = document.getElementById(id);
       if (el) {
-        el.textContent = v || 'Select ' + id.replace('filter', '').replace('Val', '');
+        el.textContent = v || 'Not set';
         if (v) el.classList.remove('placeholder');
         else el.classList.add('placeholder');
       }
@@ -104,204 +102,24 @@ var StudentDashboard = {
   },
 
   /**
-   * Setup click handlers for filter dropdowns
+   * The three boxes only DISPLAY the student's own university, faculty and department.
+   * They are not dropdowns: a student cannot switch to another department. To see a class from
+   * another faculty or department, the student types its room code instead. If their details are
+   * wrong, they send a report and the admin changes them.
    */
   _setupFilterHandlers: function() {
-    var self = this;
-
-    // University filter
-    var univFilter = document.getElementById('filterUniversity');
-    if (univFilter) {
-      univFilter.onclick = function(e) {
-        e.stopPropagation();
-        self._showUniversityDropdown();
-      };
-    }
-
-    // Faculty filter
-    var facultyFilter = document.getElementById('filterFaculty');
-    if (facultyFilter) {
-      facultyFilter.onclick = function(e) {
-        e.stopPropagation();
-        if (!self._selectedUniversity) {
-          Toast.warning('Please select a university first');
-          return;
-        }
-        self._showFacultyDropdown();
-      };
-    }
-
-    // Department filter
-    var deptFilter = document.getElementById('filterDept');
-    if (deptFilter) {
-      deptFilter.onclick = function(e) {
-        e.stopPropagation();
-        if (!self._selectedFaculty) {
-          Toast.warning('Please select a faculty first');
-          return;
-        }
-        self._showDepartmentDropdown();
-      };
-    }
-
-    // Close dropdown on outside click
-    document.addEventListener('click', function() {
-      self._closeDropdown();
+    ['filterUniversity', 'filterFaculty', 'filterDept'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (el) el.classList.add('filter-item-static');
     });
   },
 
-  /**
-   * Show university dropdown
-   */
-  _showUniversityDropdown: function() {
-    this._closeDropdown();
-    
-    var container = document.getElementById('filterUniversity');
-    if (!container) return;
-
-    var universities = Object.keys(window.NIGERIA_UNIVERSITIES || {}).sort();
-
-    var dropdown = document.createElement('div');
-    dropdown.className = 'filter-dropdown';
-    dropdown.id = 'filterDropdown';
-    dropdown.innerHTML = universities.map(function(u) {
-      return '<div class="filter-dropdown-item" onclick="StudentDashboard._selectUniversity(\'' + u.replace(/'/g, "\\'") + '\')">' + u + '</div>';
-    }).join('');
-
-    container.appendChild(dropdown);
-  },
-
-  /**
-   * Select university and filter faculties
-   */
-  _selectUniversity: function(university) {
-    this._selectedUniversity = university;
-    this._selectedFaculty = null;
-    this._selectedDepartment = null;
-
-    var el = document.getElementById('filterUniversityVal');
-    if (el) {
-      el.textContent = university;
-      el.classList.remove('placeholder');
-    }
-
-    var facultyEl = document.getElementById('filterFacultyVal');
-    if (facultyEl) {
-      facultyEl.textContent = 'Select Faculty';
-      facultyEl.classList.add('placeholder');
-    }
-
-    var deptEl = document.getElementById('filterDeptVal');
-    if (deptEl) {
-      deptEl.textContent = 'Select Department';
-      deptEl.classList.add('placeholder');
-    }
-
-    this._closeDropdown();
-    this._loadLiveRooms(); // Reload rooms filtered by university
-  },
-
-  /**
-   * Show faculty dropdown
-   */
-  _showFacultyDropdown: function() {
-    this._closeDropdown();
-    
-    var container = document.getElementById('filterFaculty');
-    if (!container) return;
-
-    var univData = (window.NIGERIA_UNIVERSITIES || {})[this._selectedUniversity];
-    if (!univData) return;
-
-    var faculties = Object.keys(univData.faculties);
-    if (faculties.indexOf('Faculty of Computing') === -1) faculties.push('Faculty of Computing');
-    faculties.sort();
-
-    var dropdown = document.createElement('div');
-    dropdown.className = 'filter-dropdown';
-    dropdown.id = 'filterDropdown';
-    dropdown.innerHTML = faculties.map(function(f) {
-      return '<div class="filter-dropdown-item" onclick="StudentDashboard._selectFaculty(\'' + f.replace(/'/g, "\\'") + '\')">' + f + '</div>';
-    }).join('');
-
-    container.appendChild(dropdown);
-  },
-
-  /**
-   * Select faculty and filter departments
-   */
-  _selectFaculty: function(faculty) {
-    this._selectedFaculty = faculty;
-    this._selectedDepartment = null;
-
-    var el = document.getElementById('filterFacultyVal');
-    if (el) {
-      el.textContent = faculty;
-      el.classList.remove('placeholder');
-    }
-
-    var deptEl = document.getElementById('filterDeptVal');
-    if (deptEl) {
-      deptEl.textContent = 'Select Department';
-      deptEl.classList.add('placeholder');
-    }
-
-    this._closeDropdown();
-    this._loadLiveRooms();
-  },
-
-  /**
-   * Show department dropdown
-   */
-  _showDepartmentDropdown: function() {
-    this._closeDropdown();
-    
-    var container = document.getElementById('filterDept');
-    if (!container) return;
-
-    var univData = (window.NIGERIA_UNIVERSITIES || {})[this._selectedUniversity];
-    if (!univData) return;
-
-    var facultyData = univData.faculties[this._selectedFaculty];
-    if (!facultyData && this._selectedFaculty === 'Faculty of Computing' && typeof COMMON_FACULTIES !== 'undefined') {
-      facultyData = COMMON_FACULTIES['Faculty of Computing'];
-    }
-    if (!facultyData) return;
-
-    var departments = facultyData.slice().sort();
-
-    var dropdown = document.createElement('div');
-    dropdown.className = 'filter-dropdown';
-    dropdown.id = 'filterDropdown';
-    dropdown.innerHTML = departments.map(function(d) {
-      return '<div class="filter-dropdown-item" onclick="StudentDashboard._selectDepartment(\'' + d.replace(/'/g, "\\'") + '\')">' + d + '</div>';
-    }).join('');
-
-    container.appendChild(dropdown);
-  },
-
-  /**
-   * Select department
-   */
-  _selectDepartment: function(department) {
-    this._selectedDepartment = department;
-
-    var el = document.getElementById('filterDeptVal');
-    if (el) {
-      el.textContent = department;
-      el.classList.remove('placeholder');
-    }
-
-    this._closeDropdown();
-    this._loadLiveRooms();
-  },
-
-  /**
-   * Close any open dropdown
-   */
-  _closeDropdown: function() {
-    var dropdown = document.getElementById('filterDropdown');
-    if (dropdown) dropdown.remove();
+  /** The student's own university + faculty + department, or null if any of them is missing. */
+  _scope: function() {
+    var p = _currentUser || {};
+    return (p.university && p.faculty && p.department)
+      ? { university: p.university, faculty: p.faculty, department: p.department }
+      : null;
   },
 
   /**
@@ -378,17 +196,20 @@ var StudentDashboard = {
 
     console.log('[Dashboard] Loading live rooms...');
 
-    var q = db.collection(Collections.ROOMS).where('status', '==', 'live');
-    
-    if (this._selectedUniversity) {
-      q = q.where('university', '==', this._selectedUniversity);
+    // A student SEES only the live classes of their own university, faculty and department.
+    // A class from anywhere else is joined by typing its room code.
+    var scope = this._scope();
+    if (!scope) {
+      this._liveRooms = [];
+      this._renderRooms([], 'Your university, faculty and department are not set on your account yet. You can still join any class with its room code. To fix your details, send us a report from Profile.');
+      var none = document.getElementById('heroLiveNow');
+      if (none) none.textContent = 0;
+      return;
     }
-    if (this._selectedFaculty) {
-      q = q.where('faculty', '==', this._selectedFaculty);
-    }
-    if (this._selectedDepartment) {
-      q = q.where('department', '==', this._selectedDepartment);
-    }
+    var q = db.collection(Collections.ROOMS).where('status', '==', 'live')
+      .where('university', '==', scope.university)
+      .where('faculty',    '==', scope.faculty)
+      .where('department', '==', scope.department);
 
     this._unsubRooms = q.onSnapshot(function(snap) {
       var rooms = snap.docs.map(function(doc) {
@@ -415,7 +236,7 @@ var StudentDashboard = {
   /**
    * Render all live rooms
    */
-  _renderRooms: function(rooms) {
+  _renderRooms: function(rooms, emptyMessage) {
     var container = document.getElementById('availableRoomsContainer');
     var empty     = document.getElementById('availableRoomsEmpty');
     if (!container) return;
@@ -423,7 +244,7 @@ var StudentDashboard = {
     if (!rooms.length) {
       if (empty) {
         empty.classList.remove('hidden');
-        empty.querySelector('p').textContent = 'No live classes. Select filters to browse or come back later!';
+        empty.querySelector('p').textContent = emptyMessage || 'No live classes for your department right now. Is your class from another faculty or department? Join it with its room code above.';
       }
       container.querySelectorAll('[data-room-id]').forEach(function(el) { el.remove(); });
       return;
