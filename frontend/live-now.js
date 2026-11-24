@@ -19,7 +19,6 @@ function lnEsc(s) {
 
 var LiveNow = {
   rooms: [],
-  filter: 'all',
   me: {},
   _unsub: null,
   _countRefs: [],
@@ -28,11 +27,24 @@ var LiveNow = {
     if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
     try { this.me = JSON.parse(sessionStorage.getItem('lc_demo_user') || 'null') || {}; } catch(e) { this.me = {}; }
 
-    // Start with the student's own university if we know it
-    this.filter = this.me.university ? 'university' : 'all';
-    this._syncChips();
     this._bindUI();
     this._listen();
+
+    // Pick up any change an admin made to this student's university / faculty / department
+    var self = this;
+    var off = auth.onAuthStateChanged(function(user) {
+      if (typeof off === 'function') off();
+      if (!user) return;
+      db.collection(Collections.USERS).doc(user.uid).get().then(function(snap) {
+        if (!snap.exists) return;
+        var fresh = snap.data();
+        if (JSON.stringify(fresh) !== JSON.stringify(self.me)) {
+          self.me = fresh;
+          try { sessionStorage.setItem('lc_demo_user', JSON.stringify(fresh)); } catch (e) {}
+          self._render();
+        }
+      }).catch(function() {});
+    });
   },
 
   /* ---------- data ---------- */
@@ -57,11 +69,16 @@ var LiveNow = {
       });
   },
 
+  /** The student's own university + faculty + department, or null if any is missing. */
+  _scope: function() {
+    var m = this.me || {};
+    return (m.university && m.faculty && m.department) ? m : null;
+  },
+
+  /** A student only SEES live classes of their own university, faculty and department. */
   _matchesFilter: function(r) {
-    var me = this.me;
-    if (this.filter === 'university') return !!me.university && r.university === me.university;
-    if (this.filter === 'department') return !!me.university && r.university === me.university && !!me.department && r.department === me.department;
-    return true;
+    var s = this._scope();
+    return !!s && r.university === s.university && r.faculty === s.faculty && r.department === s.department;
   },
 
   /* ---------- rendering ---------- */
@@ -80,15 +97,11 @@ var LiveNow = {
     var shown = this.rooms.filter(function(r) { return self._matchesFilter(r); });
 
     if (!shown.length) {
-      var msg = {
-        department: 'No live classes in your department right now.',
-        university: 'No live classes at your university right now.',
-        all:        'No live classes right now.'
-      }[this.filter];
+      var msg = this._scope()
+        ? 'No live classes in your department right now.'
+        : 'Your university, faculty and department are not set on your account yet. To fix them, send us a report from Profile.';
       container.innerHTML = '<div class="empty-state"><p>' + msg + '</p>' +
-        (this.filter !== 'all' && this.rooms.length
-          ? '<p class="text-muted" style="font-size:0.8125rem">' + this.rooms.length + ' live elsewhere. Try "All universities".</p>'
-          : '') + '</div>';
+        '<p class="text-muted" style="font-size:0.8125rem">Classes from another faculty or department are joined with their room code on the Home tab.</p></div>';
       return;
     }
 
@@ -133,23 +146,8 @@ var LiveNow = {
     });
   },
 
-  _syncChips: function() {
-    var self = this;
-    Array.prototype.forEach.call(document.querySelectorAll('#liveFilters [data-filter]'), function(b) {
-      b.className = 'btn btn-sm ' + (b.dataset.filter === self.filter ? 'btn-primary' : 'btn-secondary');
-    });
-  },
-
   _bindUI: function() {
     var self = this;
-
-    document.getElementById('liveFilters').addEventListener('click', function(e) {
-      var btn = e.target.closest('[data-filter]');
-      if (!btn) return;
-      self.filter = btn.dataset.filter;
-      self._syncChips();
-      self._render();
-    });
 
     document.getElementById('liveRoomsContainer').addEventListener('click', function(e) {
       var btn = e.target.closest('[data-action="join"]');
