@@ -25,6 +25,7 @@
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js"></script>
   <link rel="stylesheet" href="offline.css">
   <link rel="manifest" href="manifest.json">
 </head>
@@ -265,6 +266,8 @@
 
 <script src="universities.js"></script>
   <script src="firebase-config.js"></script>
+<script>window.LC_FCM_VAPID_KEY = ""; // Set this to Firebase Console > Project settings > Cloud Messaging > Web Push certificates public key.</script>
+<script src="notifications.js"></script>
 <script src="app.js"></script>
 <script src="rooms.js"></script>
 <script src="location-service.js"></script>
