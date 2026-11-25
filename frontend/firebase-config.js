@@ -147,3 +147,4 @@ window.LectureCastFirebase = {
 };
 
 console.log('[LectureCast] Firebase initialized ✓');
+window.LC_FCM_VAPID_KEY = "BNuTcsxxOBJyUOZW_EgXPJq7ou4eHUgIhi9EK_K0rT-l8Y5ojFiU4rGxkABFG41qRlsBI2bok8W9B-ruYYiRnsM";
