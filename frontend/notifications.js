@@ -271,6 +271,8 @@
     }
   }
 
+  var messagingBound = false;
+
   function bind() {
     addStyles();
 
@@ -298,7 +300,8 @@
       setUnread(data.unreadCount || 0);
     }).catch(function () {});
 
-    if (firebase.messaging && firebase.messaging.isSupported) {
+    if (!messagingBound && window.firebase && firebase.messaging && firebase.messaging.isSupported) {
+      messagingBound = true;
   Promise.resolve(firebase.messaging.isSupported())
     .then(function (supported) {
       if (!supported) return;
@@ -321,7 +324,8 @@
     .catch(function (error) {
       console.error('LectureCast messaging support check failed:', error);
     });
-}
+    }
+  }
 
   window.LectureCastNotifications = {
     init: bind,
