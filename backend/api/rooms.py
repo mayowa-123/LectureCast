@@ -12,6 +12,7 @@ import requests
 from flask import Blueprint, request
 from jose import jwt
 from backend.services.firebase import get_firestore, get_realtime_db
+from backend.services.notifications import create_notification
 from backend.utils.helpers import (
     success_response, error_response, safe_error,
     require_auth, require_lecturer, require_student,
@@ -279,6 +280,20 @@ def start_broadcast(room_id):
             'status':    'live',
             'startedAt': now_timestamp(),
         })
+
+        # Notify enrolled students (never let this break going live)
+        try:
+            for enr in room_ref.collection('enrollments').stream():
+                create_notification(
+                    enr.id,
+                    'Class is live',
+                    f"{room.get('name') or room.get('title') or 'Your lecture'} has just started.",
+                    notification_type='room_live',
+                    data={'roomId': room_id},
+                    link='student-dashboard.html',
+                )
+        except Exception:
+            logger.exception('Live notifications failed for room %s', room_id)
 
         return success_response(
             data={'roomId': room_id, 'status': 'live'},
