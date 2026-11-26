@@ -299,26 +299,29 @@
     }).catch(function () {});
 
     if (firebase.messaging && firebase.messaging.isSupported) {
-      firebase.messaging.isSupported().then(function (supported) {
-        if (!supported) return;
+  Promise.resolve(firebase.messaging.isSupported())
+    .then(function (supported) {
+      if (!supported) return;
 
-        var messaging = firebase.messaging();
+      var messaging = firebase.messaging();
 
-        messaging.onMessage(function (payload) {
-          var n = payload.notification || {};
+      messaging.onMessage(function (payload) {
+        var n = payload.notification || {};
 
-          if (window.Toast && Toast.info) {
-            Toast.info(
-              (n.title ? n.title + ': ' : '') +
-              (n.body || 'New LectureCast notification')
-            );
-          }
+        if (window.Toast && Toast.info) {
+          Toast.info(
+            (n.title ? n.title + ': ' : '') +
+            (n.body || 'New LectureCast notification')
+          );
+        }
 
-          load().catch(function () {});
-        });
-      }).catch(function () {});
-    }
-  }
+        load().catch(function () {});
+      });
+    })
+    .catch(function (error) {
+      console.error('LectureCast messaging support check failed:', error);
+    });
+}
 
   window.LectureCastNotifications = {
     init: bind,
