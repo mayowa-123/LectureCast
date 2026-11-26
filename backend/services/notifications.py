@@ -9,6 +9,15 @@ from backend.services.firebase import get_firestore
 logger = logging.getLogger('lecturecast.notifications')
 
 
+def _absolute_link(link):
+    """FCM requires an https:// link for web push clicks."""
+    import os
+    if str(link).startswith('https://'):
+        return link
+    base = os.environ.get('APP_BASE_URL', '').rstrip('/')
+    return f"{base}/{str(link).lstrip('/')}" if base else None
+
+
 def _utc_now():
     return datetime.now(timezone.utc)
 
@@ -61,7 +70,7 @@ def create_notification(recipient_uid, title, body, notification_type='general',
                 tokens=tokens,
                 webpush=messaging.WebpushConfig(
                     headers={'TTL': '604800'},
-                    fcm_options=messaging.WebpushFCMOptions(link=payload['link'])
+                    fcm_options=messaging.WebpushFCMOptions(link=_absolute_link(payload['link']))
                 ),
             )
             try:
