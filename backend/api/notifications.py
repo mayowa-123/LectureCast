@@ -43,18 +43,18 @@ def list_notifications():
         limit = min(max(int(request.args.get('limit', 30)), 1), 100)
         docs = (get_firestore().collection('notifications')
                 .where('recipientId', '==', uid)
-                .order_by('createdAt', direction='DESCENDING')
-                .limit(limit).stream())
+                .limit(200).stream())
         items = []
-        unread = 0
         for doc in docs:
             item = doc.to_dict()
             item['id'] = doc.id
             created = item.get('createdAt')
             item['createdAt'] = created.isoformat() if hasattr(created, 'isoformat') else created
             items.append(item)
-            if item.get('read') is not True:
-                unread += 1
+        # Sort in Python so no Firestore composite index is needed
+        items.sort(key=lambda i: str(i.get('createdAt') or ''), reverse=True)
+        items = items[:limit]
+        unread = sum(1 for i in items if i.get('read') is not True)
         return success_response({'notifications': items, 'unreadCount': unread})
     except Exception as exc:
         return safe_error(exc, 'Could not load notifications')
