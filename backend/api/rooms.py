@@ -283,7 +283,12 @@ def start_broadcast(room_id):
 
         # Notify enrolled students (never let this break going live)
         try:
-            for enr in room_ref.collection('enrollments').stream():
+            students = (db.collection('users')
+                        .where('role', '==', 'student')
+                        .where('university', '==', room.get('university'))
+                        .where('department', '==', room.get('department'))
+                        .limit(500).stream())
+            for enr in students:
                 create_notification(
                     enr.id,
                     'Class is live',
