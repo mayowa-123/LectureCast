@@ -6,13 +6,16 @@
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+import hmac
 
 import requests
+from firebase_admin import firestore as fb_firestore
 from flask import Blueprint, request
 from jose import jwt
 from backend.services.firebase import get_firestore, get_realtime_db
-from backend.services.notifications import create_notification
+from backend.services.notifications import create_notification, notify_many, admin_uids
 from backend.utils.helpers import (
     success_response, error_response, safe_error,
     require_auth, require_lecturer, require_student,
@@ -455,6 +458,11 @@ def delete_room(room_id):
                 'Cannot delete a live room. Stop broadcast first', 400
             )
 
+        if room['status'] == 'ended':
+            return error_response(
+                'Ended classes are kept for attendance records', 400
+            )
+
         # Remove room code index
         room_code = room.get('code')
         if room_code:
@@ -746,6 +754,10 @@ def _end_stale_room(db, rtdb, room_id, room, reason, now):
 
     _delete_livekit_room(room_id)
     logger.info('Auto-ended room %s (%s)', room_id, reason)
+    try:
+        _notify_class_ended(db, room_id, room, reason, peak=peak, duration=duration)
+    except Exception:
+        logger.exception('Class-ended notifications failed for %s', room_id)
     return True
 
 
@@ -775,3 +787,447 @@ def sweep_rooms():
         return success_response(data={'ended': ended})
     except Exception as e:
         return safe_error(e, 'Sweep failed')
+
+
+
+# ══════════════════════════════════════════════════════════
+#  Scheduling, class-ended notifications and the scheduled tick
+# ══════════════════════════════════════════════════════════
+MISSED_GRACE_S = int(os.environ.get('SCHEDULE_MISSED_GRACE_S', 30 * 60))
+MAX_AHEAD_DAYS = 180
+
+
+def _room_label(room):
+    return (room.get('courseCode') or room.get('courseTitle') or 'Your class')
+
+
+def _fmt_when(dt, tz_min):
+    """Readable local time, e.g. 'Mon 30 Nov, 10:00 AM'."""
+    try:
+        local = dt + timedelta(minutes=int(tz_min if tz_min is not None else 60))
+        hour = local.strftime('%I').lstrip('0') or '12'
+        return '%s %d %s, %s:%s %s' % (local.strftime('%a'), local.day, local.strftime('%b'),
+                                       hour, local.strftime('%M'), local.strftime('%p'))
+    except Exception:
+        return dt.isoformat()
+
+
+def _student_ids_for(db, room):
+    """Students in the room's university + department."""
+    q = (db.collection('users')
+         .where('role', '==', 'student')
+         .where('university', '==', room.get('university'))
+         .where('department', '==', room.get('department'))
+         .limit(1000))
+    return [d.id for d in q.stream()]
+
+
+def _new_room_code(rtdb):
+    for _ in range(10):
+        candidate = generate_room_code()
+        if rtdb.child(f'roomCodes/{candidate}').get() is None:
+            return candidate
+    return None
+
+
+def _spawn_next_week(db, rtdb, room_id, room, at):
+    """Weekly repeat: make next week's room (a new, separate class)."""
+    code = _new_room_code(rtdb)
+    if not code:
+        return None
+    next_at = at + timedelta(days=7)
+    data = {
+        'code':         code,
+        'courseCode':   room.get('courseCode', ''),
+        'courseTitle':  room.get('courseTitle', ''),
+        'university':   room.get('university', ''),
+        'faculty':      room.get('faculty', ''),
+        'department':   room.get('department', ''),
+        'lecturerId':   room.get('lecturerId', ''),
+        'lecturerName': room.get('lecturerName', ''),
+        'status':       'idle',
+        'studentCount': 0,
+        'startTime':    None,
+        'scheduledAt':  next_at,
+        'scheduleStatus': 'scheduled',
+        'repeatWeekly': True,
+        'tzOffsetMin':  room.get('tzOffsetMin', 60),
+        'scheduleReminders': {},
+        'createdAt':    fb_firestore.SERVER_TIMESTAMP,
+        'updatedAt':    fb_firestore.SERVER_TIMESTAMP,
+    }
+    ref = db.collection('rooms').add(data)
+    new_id = ref[1].id
+    rtdb.child(f'rooms/{new_id}').set({
+        'id': new_id, 'code': code,
+        'courseCode': data['courseCode'], 'courseTitle': data['courseTitle'],
+        'university': data['university'], 'faculty': data['faculty'],
+        'department': data['department'], 'lecturerId': data['lecturerId'],
+        'lecturerName': data['lecturerName'], 'isLive': False, 'studentCount': 0,
+    })
+    rtdb.child(f'roomCodes/{code}').set(new_id)
+    return new_id
+
+
+# ── POST /api/rooms/<room_id>/schedule ────────────────────
+@rooms_bp.route('/<room_id>/schedule', methods=['POST'])
+@require_lecturer
+def schedule_room(room_id):
+    """Schedule (or reschedule) a class that has not started."""
+    try:
+        uid  = request.current_user['uid']
+        body = request.get_json(silent=True) or {}
+        db   = get_firestore()
+        ref  = db.collection('rooms').document(room_id)
+        snap = ref.get()
+        if not snap.exists:
+            return error_response('Room not found', 404)
+        room = snap.to_dict() or {}
+        if room.get('lecturerId') != uid:
+            return error_response('You can only schedule your own rooms', 403)
+        if room.get('status') != 'idle':
+            return error_response('Only a class that has not started can be scheduled', 400)
+
+        when = _to_dt(body.get('scheduledAt'))
+        if when is None:
+            return error_response('Choose a valid date and time', 400)
+        now = datetime.now(timezone.utc)
+        if when < now + timedelta(minutes=2):
+            return error_response('Pick a time at least a few minutes from now', 400)
+        if when > now + timedelta(days=MAX_AHEAD_DAYS):
+            return error_response('That date is too far ahead', 400)
+
+        try:
+            tz_min = int(body.get('tzOffsetMin', 60))
+            tz_min = max(-720, min(tz_min, 840))
+        except (TypeError, ValueError):
+            tz_min = 60
+
+        was_scheduled = room.get('scheduleStatus') == 'scheduled'
+        ref.update({
+            'scheduledAt':       when,
+            'scheduleStatus':    'scheduled',
+            'repeatWeekly':      bool(body.get('repeatWeekly')),
+            'tzOffsetMin':       tz_min,
+            'scheduleReminders': {},
+            'updatedAt':         fb_firestore.SERVER_TIMESTAMP,
+        })
+
+        notified = 0
+        try:
+            room['tzOffsetMin'] = tz_min
+            title = 'Class rescheduled' if was_scheduled else 'New class scheduled'
+            text  = '%s is set for %s.' % (_room_label(room), _fmt_when(when, tz_min))
+            notified = notify_many(_student_ids_for(db, room), title, text,
+                                   category='classes', notification_type='class_scheduled',
+                                   data={'roomId': room_id}, link='student-dashboard.html')
+        except Exception:
+            logger.exception('Schedule notifications failed for %s', room_id)
+
+        return success_response(data={'roomId': room_id, 'notified': notified},
+                                message='Class scheduled')
+    except Exception as e:
+        return safe_error(e, 'Could not schedule the class')
+
+
+# ── POST /api/rooms/<room_id>/unschedule ──────────────────
+@rooms_bp.route('/<room_id>/unschedule', methods=['POST'])
+@require_lecturer
+def unschedule_room(room_id):
+    """Cancel a scheduled class (it goes back to 'Not started')."""
+    try:
+        uid  = request.current_user['uid']
+        db   = get_firestore()
+        ref  = db.collection('rooms').document(room_id)
+        snap = ref.get()
+        if not snap.exists:
+            return error_response('Room not found', 404)
+        room = snap.to_dict() or {}
+        if room.get('lecturerId') != uid:
+            return error_response('You can only change your own rooms', 403)
+        if room.get('status') != 'idle':
+            return error_response('This class has already started', 400)
+
+        was_scheduled = room.get('scheduleStatus') == 'scheduled'
+        at = _to_dt(room.get('scheduledAt'))
+        tz = room.get('tzOffsetMin', 60)
+        ref.update({
+            'scheduledAt':       fb_firestore.DELETE_FIELD,
+            'scheduleStatus':    fb_firestore.DELETE_FIELD,
+            'repeatWeekly':      fb_firestore.DELETE_FIELD,
+            'scheduleReminders': fb_firestore.DELETE_FIELD,
+            'updatedAt':         fb_firestore.SERVER_TIMESTAMP,
+        })
+
+        if was_scheduled:
+            try:
+                when = (' (' + _fmt_when(at, tz) + ')') if at else ''
+                notify_many(_student_ids_for(db, room), 'Class cancelled',
+                            '%s%s has been cancelled.' % (_room_label(room), when),
+                            category='classes', notification_type='class_cancelled',
+                            data={'roomId': room_id}, link='student-dashboard.html')
+            except Exception:
+                logger.exception('Cancel notifications failed for %s', room_id)
+
+        return success_response(message='Schedule removed')
+    except Exception as e:
+        return safe_error(e, 'Could not remove the schedule')
+
+
+# ── Class-ended notifications ─────────────────────────────
+_END_TEXT = {
+    'lecturer_gone': ('Your class ended automatically',
+                      '%s was closed because your connection was lost for several minutes.'),
+    'no_students':   ('Your class ended automatically',
+                      '%s was closed because no students were in it for 30 minutes.'),
+    'max_duration':  ('Your class reached the time limit',
+                      '%s ran for the maximum time and was closed automatically.'),
+    'admin_ended':   ('An admin ended your class',
+                      '%s was ended by a LectureCast admin.'),
+}
+
+
+def _fmt_minutes(seconds):
+    m = int(seconds // 60)
+    if m >= 60:
+        return '%dh %dm' % (m // 60, m % 60)
+    return '%d min' % max(m, 1)
+
+
+def _notify_class_ended(db, room_id, room, reason, peak=None, duration=None):
+    """Tell the lecturer how the class ended and each student their attendance was recorded."""
+    ref = db.collection('rooms').document(room_id)
+    fresh = ref.get().to_dict() or {}
+    if fresh.get('endNotifiedAt'):
+        return
+    ref.update({'endNotifiedAt': datetime.now(timezone.utc)})
+
+    label = _room_label(room)
+    session = fresh.get('lastSession') or {}
+    peak = peak if peak is not None else session.get('peakStudents', 0)
+    duration = duration if duration is not None else session.get('durationSeconds', 0)
+
+    records = list(db.collection('attendance').where('roomId', '==', room_id).stream())
+    students = {}
+    for rec in records:
+        d = rec.to_dict() or {}
+        sid = d.get('studentId')
+        if sid:
+            students[sid] = max(students.get(sid, 0), int(d.get('durationSeconds') or 0))
+
+    lecturer = room.get('lecturerId')
+    skip_lecturer = bool(reason and reason.startswith('admin_') and reason != 'admin_ended')
+    if lecturer and not skip_lecturer:
+        title, text = _END_TEXT.get(reason, ('Class summary', '%s has ended.'))
+        text = text % label
+        facts = []
+        if students:
+            facts.append('%d student%s attended' % (len(students), '' if len(students) == 1 else 's'))
+        if peak:
+            facts.append('peak %s' % peak)
+        if duration:
+            facts.append(_fmt_minutes(duration))
+        if facts:
+            text += ' ' + ', '.join(facts).capitalize() + '. Attendance was saved.'
+        create_notification(lecturer, title, text, notification_type='class_ended',
+                            data={'roomId': room_id}, link='lecturer-attendance.html?room=' + room_id,
+                            category='classes')
+
+    for sid, secs in students.items():
+        stayed = (' You stayed %s.' % _fmt_minutes(secs)) if secs >= 60 else ''
+        create_notification(sid, 'Attendance recorded',
+                            'Your attendance for %s was recorded.%s' % (label, stayed),
+                            notification_type='attendance',
+                            data={'roomId': room_id}, link='attendance-history.html',
+                            category='attendance')
+
+
+# ── POST /api/rooms/<room_id>/notify-ended ────────────────
+@rooms_bp.route('/<room_id>/notify-ended', methods=['POST'])
+@require_lecturer
+def notify_ended(room_id):
+    """Called by the lecturer page right after a class is ended normally."""
+    try:
+        uid  = request.current_user['uid']
+        db   = get_firestore()
+        snap = db.collection('rooms').document(room_id).get()
+        if not snap.exists:
+            return error_response('Room not found', 404)
+        room = snap.to_dict() or {}
+        if room.get('lecturerId') != uid:
+            return error_response('You can only do this for your own rooms', 403)
+        if room.get('status') != 'ended':
+            return error_response('Room has not ended', 400)
+        _notify_class_ended(db, room_id, room, None)
+        return success_response(message='Done')
+    except Exception as e:
+        return safe_error(e, 'Could not send notifications')
+
+
+# ── Scheduled tick (run every ~5 minutes by GitHub Actions) ──
+def _tick_schedules(db, rtdb, now):
+    out = {'reminders': 0, 'missed': 0, 'spawned': 0}
+    for doc in db.collection('rooms').where('scheduleStatus', '==', 'scheduled').stream():
+        try:
+            room = doc.to_dict() or {}
+            at = _to_dt(room.get('scheduledAt'))
+            if not at:
+                continue
+            rid = doc.id
+            label = _room_label(room)
+            lecturer = room.get('lecturerId')
+            mins = (at - now).total_seconds() / 60.0
+            flags = dict(room.get('scheduleReminders') or {})
+            changed = False
+
+            if room.get('status') != 'idle':        # it started (or ended): nothing to remind
+                doc.reference.update({'scheduleStatus': 'started'})
+                if room.get('repeatWeekly') and not room.get('repeatSpawned'):
+                    _spawn_next_week(db, rtdb, rid, room, at)
+                    doc.reference.update({'repeatSpawned': True})
+                    out['spawned'] += 1
+                continue
+
+            if 0 < mins <= 20 and not flags.get('stu'):
+                flags['stu'] = True; changed = True
+                notify_many(_student_ids_for(db, room), 'Class starting soon',
+                            '%s starts in about %d minutes.' % (label, max(int(round(mins)), 1)),
+                            category='classes', notification_type='class_reminder',
+                            data={'roomId': rid}, link='student-dashboard.html')
+                out['reminders'] += 1
+            if 0 < mins <= 20 and not flags.get('lec15') and lecturer:
+                flags['lec15'] = True; changed = True
+                create_notification(lecturer, 'Your class starts soon',
+                                    '%s is scheduled in about %d minutes.' % (label, max(int(round(mins)), 1)),
+                                    notification_type='class_reminder', data={'roomId': rid},
+                                    link='lecturer-rooms.html', category='classes')
+                out['reminders'] += 1
+            if 0 < mins <= 7 and not flags.get('lec5') and lecturer:
+                flags['lec5'] = True; changed = True
+                create_notification(lecturer, '5 minutes to go',
+                                    '%s starts in 5 minutes. Open it and tap Start.' % label,
+                                    notification_type='class_reminder', data={'roomId': rid},
+                                    link='lecturer-rooms.html', category='classes')
+                out['reminders'] += 1
+            if mins <= 0 and not flags.get('lec0') and lecturer:
+                flags['lec0'] = True; changed = True
+                create_notification(lecturer, 'Time to start your class',
+                                    "It's time for %s. Open it and tap Start." % label,
+                                    notification_type='class_due', data={'roomId': rid},
+                                    link='lecturer-rooms.html', category='classes')
+                out['reminders'] += 1
+
+            if mins <= -(MISSED_GRACE_S / 60.0):
+                doc.reference.update({'scheduleStatus': 'missed', 'scheduleReminders': flags})
+                if lecturer:
+                    create_notification(lecturer, 'Class not started',
+                                        '%s was not started and has been marked as missed.' % label,
+                                        notification_type='class_missed', data={'roomId': rid},
+                                        link='lecturer-rooms.html', category='classes')
+                notify_many(_student_ids_for(db, room), 'Class did not start',
+                            '%s did not start at the scheduled time.' % label,
+                            category='classes', notification_type='class_missed',
+                            data={'roomId': rid}, link='student-dashboard.html')
+                out['missed'] += 1
+                if room.get('repeatWeekly') and not room.get('repeatSpawned'):
+                    _spawn_next_week(db, rtdb, rid, room, at)
+                    doc.reference.update({'repeatSpawned': True})
+                    out['spawned'] += 1
+                continue
+
+            if mins <= 0 and room.get('repeatWeekly') and not room.get('repeatSpawned'):
+                _spawn_next_week(db, rtdb, rid, room, at)
+                flags['spawned'] = True; changed = True
+                doc.reference.update({'repeatSpawned': True})
+                out['spawned'] += 1
+
+            if changed:
+                doc.reference.update({'scheduleReminders': flags})
+        except Exception:
+            logger.exception('Tick failed for scheduled room %s', doc.id)
+    return out
+
+
+def _tick_live_warnings(db, now):
+    """Warn the lecturer ~5 minutes before a live class is closed automatically."""
+    warned = 0
+    for doc in db.collection('rooms').where('status', '==', 'live').stream():
+        try:
+            room = doc.to_dict() or {}
+            lecturer = room.get('lecturerId')
+            started = _to_dt(room.get('startedAt')) or _to_dt(room.get('startTime'))
+            heartbeat = _to_dt(room.get('lastHeartbeat'))
+            flags = dict(room.get('endWarned') or {})
+            before = dict(flags)
+            label = _room_label(room)
+
+            if started:
+                left = MAX_LIVE_S - (now - started).total_seconds()
+                if 0 < left <= 6 * 60 and not flags.get('max') and lecturer:
+                    flags['max'] = True
+                    create_notification(lecturer, 'Class ending soon',
+                                        '%s will end automatically in about 5 minutes (time limit).' % label,
+                                        notification_type='class_ending', data={'roomId': doc.id},
+                                        link='broadcaster.html?id=' + doc.id, category='classes')
+                    warned += 1
+
+            if heartbeat:
+                last_student = _to_dt(room.get('lastStudentAt')) or started
+                if last_student:
+                    left = EMPTY_TIMEOUT_S - (now - last_student).total_seconds()
+                    if 0 < left <= 6 * 60 and not flags.get('empty') and lecturer:
+                        flags['empty'] = True
+                        create_notification(lecturer, 'Class ending soon',
+                                            '%s has had no students for a while and will end in about 5 minutes.' % label,
+                                            notification_type='class_ending', data={'roomId': doc.id},
+                                            link='broadcaster.html?id=' + doc.id, category='classes')
+                        warned += 1
+                    elif left > 6 * 60 and flags.get('empty'):
+                        flags.pop('empty', None)
+
+            if flags != before:
+                doc.reference.update({'endWarned': flags})
+        except Exception:
+            logger.exception('Live warning failed for %s', doc.id)
+    return warned
+
+
+def _tick_pending_lecturers(db):
+    """Tell admins about lecturers waiting for approval (once each)."""
+    admins = admin_uids()
+    if not admins:
+        return 0
+    count = 0
+    q = db.collection('users').where('role', '==', 'lecturer').where('lecturerApproved', '==', False)
+    for doc in q.stream():
+        d = doc.to_dict() or {}
+        if d.get('adminAlerted') or d.get('lecturerStatus') in ('rejected', 'revoked'):
+            continue
+        notify_many(admins, 'Lecturer waiting for approval',
+                    '%s signed up as a lecturer.' % (d.get('fullName') or 'A new lecturer'),
+                    category='admin', notification_type='admin_lecturer',
+                    link='admin.html')
+        doc.reference.update({'adminAlerted': True})
+        count += 1
+    return count
+
+
+# ── POST /api/rooms/tick ──────────────────────────────────
+@rooms_bp.route('/tick', methods=['POST'])
+def tick():
+    """Runs reminders and housekeeping. Protected by the CRON_SECRET header."""
+    secret = os.environ.get('CRON_SECRET', '')
+    given  = request.headers.get('X-Cron-Secret', '')
+    if not secret or not hmac.compare_digest(given.encode(), secret.encode()):
+        return error_response('Not allowed', 401)
+    try:
+        db, rtdb = get_firestore(), get_realtime_db()
+        now = datetime.now(timezone.utc)
+        result = {}
+        result['liveWarnings'] = _tick_live_warnings(db, now)
+        result['sweptRooms']   = _sweep_stale_rooms(db, rtdb, force=True)
+        result['schedules']    = _tick_schedules(db, rtdb, now)
+        result['pendingLecturers'] = _tick_pending_lecturers(db)
+        return success_response(data=result, message='Tick complete')
+    except Exception as e:
+        return safe_error(e, 'Tick failed')
