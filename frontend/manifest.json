@@ -1,10 +1,17 @@
 {
+  "id": "/index.html",
   "name": "LectureCast",
   "short_name": "LectureCast",
   "description": "Real-time lecture broadcasting for universities",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#f8fafc",
-  "theme_color": "#2563eb",
-  "icons": []
+  "theme_color": "#0a7ea4",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }
