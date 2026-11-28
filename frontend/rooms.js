@@ -147,6 +147,19 @@ var RoomsModule = {
       isLive:    true,
       startedAt: rtdbTimestamp(),
     });
+
+    // Tell the backend to notify students (never blocks or breaks going live)
+    try {
+      var fb = window.LectureCastFirebase;
+      var u  = fb && fb.auth && fb.auth.currentUser;
+      if (u) {
+        var token = await u.getIdToken();
+        fetch('/api/rooms/' + encodeURIComponent(roomId) + '/notify-live', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
+        }).catch(function () {});
+      }
+    } catch (e) { console.warn('notify-live skipped:', e); }
   },
 
   // ── STOP BROADCAST ────────────────────────────────────────
