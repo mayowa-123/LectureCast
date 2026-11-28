@@ -237,6 +237,62 @@ def find_room_by_code(code):
         return safe_error(e, 'Search failed')
 
 
+def _notify_students_live(db, room_id, room):
+    """Notify students of the room's university + department. Sent once per go-live."""
+    try:
+        started  = room.get('startedAt')
+        notified = room.get('liveNotifiedAt')
+        try:
+            if notified and started and notified >= started:
+                return 0
+        except Exception:
+            pass
+        db.collection('rooms').document(room_id).update(
+            {'liveNotifiedAt': datetime.now(timezone.utc)})
+        students = (db.collection('users')
+                    .where('role', '==', 'student')
+                    .where('university', '==', room.get('university'))
+                    .where('department', '==', room.get('department'))
+                    .limit(500).stream())
+        sent = 0
+        name = room.get('courseCode') or room.get('courseTitle') or 'Your lecture'
+        for stu in students:
+            create_notification(
+                stu.id, 'Class is live',
+                f"{name} has just started.",
+                notification_type='room_live',
+                data={'roomId': room_id},
+                link='student-dashboard.html',
+            )
+            sent += 1
+        return sent
+    except Exception:
+        logger.exception('Live notifications failed for room %s', room_id)
+        return 0
+
+
+# ── POST /api/rooms/<room_id>/notify-live ─────────────────
+@rooms_bp.route('/<room_id>/notify-live', methods=['POST'])
+@require_lecturer
+def notify_live(room_id):
+    """Called by the lecturer page right after it sets the room live."""
+    try:
+        uid = request.current_user['uid']
+        db  = get_firestore()
+        doc = db.collection('rooms').document(room_id).get()
+        if not doc.exists:
+            return error_response('Room not found', 404)
+        room = doc.to_dict()
+        if room.get('lecturerId') != uid:
+            return error_response('You can only notify for your own rooms', 403)
+        if room.get('status') != 'live':
+            return error_response('Room is not live', 400)
+        sent = _notify_students_live(db, room_id, room)
+        return success_response(data={'notified': sent})
+    except Exception as e:
+        return safe_error(e, 'Could not send notifications')
+
+
 # ── POST /api/rooms/<room_id>/start ───────────────────────
 @rooms_bp.route('/<room_id>/start', methods=['POST'])
 @require_lecturer
@@ -281,24 +337,7 @@ def start_broadcast(room_id):
             'startedAt': now_timestamp(),
         })
 
-        # Notify enrolled students (never let this break going live)
-        try:
-            students = (db.collection('users')
-                        .where('role', '==', 'student')
-                        .where('university', '==', room.get('university'))
-                        .where('department', '==', room.get('department'))
-                        .limit(500).stream())
-            for enr in students:
-                create_notification(
-                    enr.id,
-                    'Class is live',
-                    f"{room.get('name') or room.get('title') or 'Your lecture'} has just started.",
-                    notification_type='room_live',
-                    data={'roomId': room_id},
-                    link='student-dashboard.html',
-                )
-        except Exception:
-            logger.exception('Live notifications failed for room %s', room_id)
+        _notify_students_live(db, room_id, room_ref.get().to_dict() or room)
 
         return success_response(
             data={'roomId': room_id, 'status': 'live'},
