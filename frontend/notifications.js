@@ -147,7 +147,7 @@
     }
   }
 
-  async function enablePush() {
+  async function enablePush(silent) {
     if (!window.isSecureContext ||
         !('serviceWorker' in navigator) ||
         !('Notification' in window)) {
@@ -205,8 +205,32 @@
     var prompt = document.getElementById('lc-push-prompt');
     if (prompt) prompt.hidden = true;
 
-    if (window.Toast && Toast.success) {
+    if (!silent && window.Toast && Toast.success) {
       Toast.success('Push notifications enabled on this device.');
+    }
+  }
+
+  /* Ask for push automatically, like location/microphone.
+     - Already allowed: silently re-register this device's token on every load.
+     - Not asked yet: ask on the user's first tap (Chrome blocks prompts without a tap).
+     - Blocked: do nothing (the browser will not allow asking again). */
+  var autoPushStarted = false;
+
+  function autoPush() {
+    if (autoPushStarted) return;
+    if (!window.Notification || !window.isSecureContext || !window.LC_FCM_VAPID_KEY) return;
+    autoPushStarted = true;
+
+    if (Notification.permission === 'granted') {
+      enablePush(true).catch(function () {});
+    } else if (Notification.permission === 'default') {
+      var ask = function () {
+        document.removeEventListener('click', ask, true);
+        document.removeEventListener('touchend', ask, true);
+        enablePush().catch(function () {});
+      };
+      document.addEventListener('click', ask, true);
+      document.addEventListener('touchend', ask, true);
     }
   }
 
@@ -299,6 +323,8 @@
     api('?limit=100').then(function (data) {
       setUnread(data.unreadCount || 0);
     }).catch(function () {});
+
+    autoPush();
 
     if (!messagingBound && window.firebase && firebase.messaging && firebase.messaging.isSupported) {
       messagingBound = true;
