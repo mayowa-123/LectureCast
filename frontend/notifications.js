@@ -311,6 +311,19 @@
       messaging.onMessage(function (payload) {
         var n = payload.notification || {};
 
+        // Also show a real system notification while the page is open
+        try {
+          if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
+            navigator.serviceWorker.ready.then(function (reg) {
+              reg.showNotification(n.title || 'LectureCast', {
+                body: n.body || 'New LectureCast notification',
+                icon: 'icons/icon-192.png',
+                tag: 'lecturecast-live'
+              });
+            }).catch(function () {});
+          }
+        } catch (e) {}
+
         if (window.Toast && Toast.info) {
           Toast.info(
             (n.title ? n.title + ': ' : '') +
