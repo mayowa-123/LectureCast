@@ -1,156 +1,115 @@
-"""LectureCast notification persistence and Firebase Cloud Messaging delivery."""
-import hashlib
-import logging
-from datetime import datetime, timezone
-
-from firebase_admin import messaging
+"""Authenticated notification inbox and push-device registration API."""
+from flask import Blueprint, request
 from backend.services.firebase import get_firestore
+from backend.services.notifications import (
+    register_device_token, remove_device_token, get_prefs, save_prefs
+)
+from backend.utils.helpers import require_auth, success_response, error_response, safe_error
 
-logger = logging.getLogger('lecturecast.notifications')
-
-
-def _absolute_link(link):
-    """FCM requires an https:// link for web push clicks."""
-    import os
-    if str(link).startswith('https://'):
-        return link
-    base = os.environ.get('APP_BASE_URL', '').rstrip('/')
-    return f"{base}/{str(link).lstrip('/')}" if base else None
+notifications_bp = Blueprint('notifications', __name__)
 
 
-def _utc_now():
-    return datetime.now(timezone.utc)
-
-
-# ── Notification categories and per-user preferences ──────
-# 'account' is always delivered (security / approval / support replies).
-# 'announcements' is opt-in (off until the user turns it on).
-CATEGORY_DEFAULTS = {
-    'classes': True,
-    'attendance': True,
-    'announcements': False,
-}
-ALWAYS_ON = ('account', 'admin')
-
-
-def get_prefs(uid):
-    """Effective preferences for one user (defaults filled in)."""
-    prefs = dict(CATEGORY_DEFAULTS)
+@notifications_bp.route('/devices', methods=['POST'])
+@require_auth
+def register_device():
+    data = request.get_json(silent=True) or {}
+    token = data.get('token')
+    if not isinstance(token, str) or len(token) < 20 or len(token) > 4096:
+        return error_response('A valid FCM registration token is required', 400)
     try:
-        snap = get_firestore().collection('users').document(uid).get()
-        stored = (snap.to_dict() or {}).get('notificationPrefs') or {}
-        for key in CATEGORY_DEFAULTS:
-            if isinstance(stored.get(key), bool):
-                prefs[key] = stored[key]
-    except Exception:
-        logger.exception('Could not read notification prefs for %s', uid)
-    return prefs
+        token_id = register_device_token(request.current_user['uid'], token, data.get('platform', 'web'))
+        return success_response({'deviceId': token_id}, 'Push device registered')
+    except Exception as exc:
+        return safe_error(exc, 'Could not register push device')
 
 
-def save_prefs(uid, incoming):
-    """Save only known boolean keys. Returns the effective prefs."""
-    clean = {k: bool(v) for k, v in (incoming or {}).items() if k in CATEGORY_DEFAULTS}
-    if clean:
-        get_firestore().collection('users').document(uid).set(
-            {'notificationPrefs': clean}, merge=True)
-    return get_prefs(uid)
+@notifications_bp.route('/devices', methods=['DELETE'])
+@require_auth
+def unregister_device():
+    data = request.get_json(silent=True) or {}
+    token = data.get('token')
+    if not isinstance(token, str) or not token:
+        return error_response('FCM registration token is required', 400)
+    try:
+        remove_device_token(request.current_user['uid'], token)
+        return success_response(message='Push device removed')
+    except Exception as exc:
+        return safe_error(exc, 'Could not remove push device')
 
 
-def category_allowed(uid, category):
-    if category in ALWAYS_ON or category not in CATEGORY_DEFAULTS:
-        return True
-    return get_prefs(uid).get(category, True)
+@notifications_bp.route('', methods=['GET'])
+@require_auth
+def list_notifications():
+    try:
+        uid = request.current_user['uid']
+        limit = min(max(int(request.args.get('limit', 30)), 1), 100)
+        docs = (get_firestore().collection('notifications')
+                .where('recipientId', '==', uid)
+                .limit(200).stream())
+        items = []
+        for doc in docs:
+            item = doc.to_dict()
+            item['id'] = doc.id
+            created = item.get('createdAt')
+            item['createdAt'] = created.isoformat() if hasattr(created, 'isoformat') else created
+            items.append(item)
+        # Sort in Python so no Firestore composite index is needed
+        items.sort(key=lambda i: str(i.get('createdAt') or ''), reverse=True)
+        items = items[:limit]
+        unread = sum(1 for i in items if i.get('read') is not True)
+        return success_response({'notifications': items, 'unreadCount': unread})
+    except Exception as exc:
+        return safe_error(exc, 'Could not load notifications')
 
 
-def admin_uids():
-    import os
-    raw = os.environ.get('ADMIN_UIDS', '')
-    return [u.strip() for u in raw.split(',') if u.strip()]
+@notifications_bp.route('/<notification_id>/read', methods=['POST'])
+@require_auth
+def mark_read(notification_id):
+    try:
+        ref = get_firestore().collection('notifications').document(notification_id)
+        snap = ref.get()
+        if not snap.exists or snap.to_dict().get('recipientId') != request.current_user['uid']:
+            return error_response('Notification not found', 404)
+        ref.update({'read': True})
+        return success_response(message='Notification marked as read')
+    except Exception as exc:
+        return safe_error(exc, 'Could not update notification')
 
 
-def notify_many(uids, title, body, category='classes', notification_type='general',
-                data=None, link='student-dashboard.html', cap=1000):
-    """Send the same notification to many users. Never raises. Returns how many were sent."""
-    sent = 0
-    for uid in list(dict.fromkeys(uids))[:cap]:
-        try:
-            if create_notification(uid, title, body, notification_type=notification_type,
-                                   data=data, link=link, category=category):
-                sent += 1
-        except Exception:
-            logger.exception('Notification to %s failed', uid)
-    return sent
+@notifications_bp.route('/read-all', methods=['POST'])
+@require_auth
+def mark_all_read():
+    try:
+        uid = request.current_user['uid']
+        docs = (get_firestore().collection('notifications')
+                .where('recipientId', '==', uid).where('read', '==', False).limit(450).stream())
+        batch = get_firestore().batch()
+        count = 0
+        for doc in docs:
+            batch.update(doc.reference, {'read': True})
+            count += 1
+        if count:
+            batch.commit()
+        return success_response({'updated': count}, 'Notifications marked as read')
+    except Exception as exc:
+        return safe_error(exc, 'Could not mark notifications as read')
 
 
-def register_device_token(uid, token, platform='web'):
-    """Store one FCM registration token under its authenticated owner."""
-    token_id = hashlib.sha256(token.encode('utf-8')).hexdigest()
-    ref = (get_firestore().collection('users').document(uid)
-           .collection('fcmTokens').document(token_id))
-    ref.set({
-        'token': token,
-        'platform': str(platform)[:20],
-        'active': True,
-        'updatedAt': _utc_now(),
-    }, merge=True)
-    return token_id
+@notifications_bp.route('/preferences', methods=['GET'])
+@require_auth
+def read_preferences():
+    try:
+        return success_response({'prefs': get_prefs(request.current_user['uid'])})
+    except Exception as exc:
+        return safe_error(exc, 'Could not load notification settings')
 
 
-def remove_device_token(uid, token):
-    token_id = hashlib.sha256(token.encode('utf-8')).hexdigest()
-    (get_firestore().collection('users').document(uid)
-     .collection('fcmTokens').document(token_id).delete())
-
-
-def create_notification(recipient_uid, title, body, notification_type='general',
-                        data=None, link='student-dashboard.html', send_push=True,
-                        category='classes'):
-    """Persist first, then attempt push. A push failure never loses the in-app record.
-    Returns None (and sends nothing) when the user switched this category off."""
-    if not category_allowed(recipient_uid, category):
-        return None
-    db = get_firestore()
-    payload = {
-        'recipientId': recipient_uid,
-        'title': str(title)[:120],
-        'body': str(body)[:500],
-        'type': str(notification_type)[:40],
-        'category': category,
-        'data': {str(k)[:40]: str(v)[:500] for k, v in (data or {}).items()},
-        'link': str(link)[:500],
-        'read': False,
-        'createdAt': _utc_now(),
-    }
-    doc_ref = db.collection('notifications').document()
-    doc_ref.set(payload)
-
-    if send_push:
-        token_docs = (db.collection('users').document(recipient_uid)
-                      .collection('fcmTokens').where('active', '==', True).stream())
-        tokens = [d.to_dict().get('token') for d in token_docs if d.to_dict().get('token')]
-        if tokens:
-            message = messaging.MulticastMessage(
-                notification=messaging.Notification(title=payload['title'], body=payload['body']),
-                data={k: str(v) for k, v in payload['data'].items()},
-                tokens=tokens,
-                webpush=messaging.WebpushConfig(
-                    headers={'TTL': '604800'},
-                    fcm_options=messaging.WebpushFCMOptions(link=_absolute_link(payload['link']))
-                ),
-            )
-            try:
-                result = messaging.send_each_for_multicast(message)
-                for index, response in enumerate(result.responses):
-                    if not response.success and response.exception:
-                        code = getattr(response.exception, 'code', '')
-                        if code in ('messaging/registration-token-not-registered',
-                                    'messaging/invalid-registration-token'):
-                            # Deactivate stale token; retain the notification record.
-                            stale = tokens[index]
-                            token_id = hashlib.sha256(stale.encode('utf-8')).hexdigest()
-                            db.collection('users').document(recipient_uid).collection('fcmTokens').document(token_id).set(
-                                {'active': False, 'updatedAt': _utc_now()}, merge=True)
-                logger.info('FCM sent %s/%s for notification %s', result.success_count, len(tokens), doc_ref.id)
-            except Exception:
-                logger.exception('FCM delivery failed for notification %s', doc_ref.id)
-    return doc_ref.id
+@notifications_bp.route('/preferences', methods=['PUT'])
+@require_auth
+def update_preferences():
+    try:
+        body = request.get_json(silent=True) or {}
+        prefs = save_prefs(request.current_user['uid'], body.get('prefs') or body)
+        return success_response({'prefs': prefs}, 'Notification settings saved')
+    except Exception as exc:
+        return safe_error(exc, 'Could not save notification settings')
