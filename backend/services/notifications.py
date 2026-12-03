@@ -22,6 +22,66 @@ def _utc_now():
     return datetime.now(timezone.utc)
 
 
+# ── Notification categories and per-user preferences ──────
+# 'account' is always delivered (security / approval / support replies).
+# 'announcements' is opt-in (off until the user turns it on).
+CATEGORY_DEFAULTS = {
+    'classes': True,
+    'attendance': True,
+    'announcements': False,
+}
+ALWAYS_ON = ('account', 'admin')
+
+
+def get_prefs(uid):
+    """Effective preferences for one user (defaults filled in)."""
+    prefs = dict(CATEGORY_DEFAULTS)
+    try:
+        snap = get_firestore().collection('users').document(uid).get()
+        stored = (snap.to_dict() or {}).get('notificationPrefs') or {}
+        for key in CATEGORY_DEFAULTS:
+            if isinstance(stored.get(key), bool):
+                prefs[key] = stored[key]
+    except Exception:
+        logger.exception('Could not read notification prefs for %s', uid)
+    return prefs
+
+
+def save_prefs(uid, incoming):
+    """Save only known boolean keys. Returns the effective prefs."""
+    clean = {k: bool(v) for k, v in (incoming or {}).items() if k in CATEGORY_DEFAULTS}
+    if clean:
+        get_firestore().collection('users').document(uid).set(
+            {'notificationPrefs': clean}, merge=True)
+    return get_prefs(uid)
+
+
+def category_allowed(uid, category):
+    if category in ALWAYS_ON or category not in CATEGORY_DEFAULTS:
+        return True
+    return get_prefs(uid).get(category, True)
+
+
+def admin_uids():
+    import os
+    raw = os.environ.get('ADMIN_UIDS', '')
+    return [u.strip() for u in raw.split(',') if u.strip()]
+
+
+def notify_many(uids, title, body, category='classes', notification_type='general',
+                data=None, link='student-dashboard.html', cap=1000):
+    """Send the same notification to many users. Never raises. Returns how many were sent."""
+    sent = 0
+    for uid in list(dict.fromkeys(uids))[:cap]:
+        try:
+            if create_notification(uid, title, body, notification_type=notification_type,
+                                   data=data, link=link, category=category):
+                sent += 1
+        except Exception:
+            logger.exception('Notification to %s failed', uid)
+    return sent
+
+
 def register_device_token(uid, token, platform='web'):
     """Store one FCM registration token under its authenticated owner."""
     token_id = hashlib.sha256(token.encode('utf-8')).hexdigest()
@@ -43,14 +103,19 @@ def remove_device_token(uid, token):
 
 
 def create_notification(recipient_uid, title, body, notification_type='general',
-                        data=None, link='student-dashboard.html', send_push=True):
-    """Persist first, then attempt push. A push failure never loses the in-app record."""
+                        data=None, link='student-dashboard.html', send_push=True,
+                        category='classes'):
+    """Persist first, then attempt push. A push failure never loses the in-app record.
+    Returns None (and sends nothing) when the user switched this category off."""
+    if not category_allowed(recipient_uid, category):
+        return None
     db = get_firestore()
     payload = {
         'recipientId': recipient_uid,
         'title': str(title)[:120],
         'body': str(body)[:500],
         'type': str(notification_type)[:40],
+        'category': category,
         'data': {str(k)[:40]: str(v)[:500] for k, v in (data or {}).items()},
         'link': str(link)[:500],
         'read': False,
