@@ -196,6 +196,13 @@ var BroadcastScreen = {
       if (!snap.exists) { window.location.href = 'lecturer-dashboard.html'; return; }
       this.roomData = snap.data();
 
+      // An ended class is final. It cannot be opened for broadcasting again.
+      if (this.roomData.status === 'ended') {
+        if (window.Toast && Toast.error) Toast.error('This class has ended. Create the next class from My Rooms.');
+        setTimeout(function() { window.location.href = 'lecturer-rooms.html'; }, 1200);
+        return;
+      }
+
       var codeEl = document.getElementById('barCourseCode');
       var nameEl = document.getElementById('barCourseName');
       if (codeEl) codeEl.textContent = this.roomData.courseCode  || '';
