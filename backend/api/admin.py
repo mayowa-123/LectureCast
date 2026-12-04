@@ -26,6 +26,7 @@ from backend.services.firebase import verify_token, get_firestore, get_realtime_
 from backend.utils.helpers import success_response, error_response, safe_error
 from backend.utils.ratelimit import _allow
 from backend.api.rooms import _end_stale_room
+from backend.services.notifications import create_notification, notify_many
 
 logger = logging.getLogger('lecturecast')
 admin_bp = Blueprint('admin', __name__)
@@ -258,6 +259,23 @@ def _review(uid, status):
             ended = _end_live_rooms_of(db, get_realtime_db(), uid, 'admin_' + status)
 
         _audit('lecturer_' + status, target=uid, details={'note': note, 'liveClassesEnded': ended})
+
+        try:
+            texts = {
+                'approved': ('Lecturer account approved',
+                             'You can now create rooms and start classes on LectureCast.'),
+                'rejected': ('Lecturer application not approved',
+                             'Your lecturer application was not approved.'),
+                'revoked':  ('Lecturer access removed',
+                             'Your lecturer access has been removed.'),
+            }
+            title, text = texts[status]
+            if note and status != 'approved':
+                text += ' Note from admin: ' + note
+            create_notification(uid, title, text, notification_type='lecturer_' + status,
+                                link='lecturer-dashboard.html', category='account')
+        except Exception:
+            logger.exception('Could not notify lecturer %s', uid)
         return success_response(data={'uid': uid, 'status': status, 'liveClassesEnded': ended},
                                 message='Lecturer %s' % status)
     except Exception as e:
@@ -674,8 +692,10 @@ def update_report(report_id):
 
         db = get_firestore()
         ref = db.collection('reports').document(report_id)
-        if not ref.get().exists:
+        report_snap = ref.get()
+        if not report_snap.exists:
             return error_response('Report not found', 404)
+        report = report_snap.to_dict() or {}
 
         updates = {'updatedAt': fb_firestore.SERVER_TIMESTAMP, 'handledBy': request.admin['uid']}
         if status is not None:
@@ -688,6 +708,24 @@ def update_report(report_id):
 
         _audit('report_update', target=report_id, details={'status': status, 'note': note} if has_note
                else {'status': status})
+
+        try:
+            reporter = report.get('userId')
+            status_changed = status is not None and status != report.get('status')
+            if reporter and (note or status_changed):
+                if note:
+                    text = note
+                elif status == 'resolved':
+                    text = 'Your report was marked as resolved.'
+                elif status == 'in_progress':
+                    text = 'We are looking into your report.'
+                else:
+                    text = 'Your report was updated.'
+                create_notification(reporter, 'Update on your report', text,
+                                    notification_type='report_update',
+                                    link='report.html', category='account')
+        except Exception:
+            logger.exception('Could not notify reporter for %s', report_id)
         return success_response(data={'id': report_id}, message='Report updated')
     except Exception as e:
         return safe_error(e, 'Could not update report')
@@ -758,3 +796,55 @@ def audit_log():
         return success_response(data={'entries': rows})
     except Exception as e:
         return safe_error(e, 'Could not load activity')
+
+
+# ── Announcements (opt-in; users must turn them on in notification settings) ──
+@admin_bp.route('/announcements', methods=['POST'])
+@admin_required
+def send_announcement():
+    try:
+        body = request.get_json(silent=True) or {}
+        title = _text(body.get('title'), 80)
+        text = _text(body.get('body'), 300)
+        audience = body.get('audience') or 'all'
+        if len(title) < 3 or len(text) < 3:
+            return error_response('Add a title and a message', 400)
+        if audience not in ('all', 'students', 'lecturers'):
+            return error_response('Audience must be all, students or lecturers', 400)
+
+        db = get_firestore()
+        q = db.collection('users').where('notificationPrefs.announcements', '==', True)
+        if audience == 'students':
+            q = q.where('role', '==', 'student')
+        elif audience == 'lecturers':
+            q = q.where('role', '==', 'lecturer')
+        uids = [d.id for d in q.limit(1000).stream()]
+
+        sent = notify_many(uids, title, text, category='announcements',
+                           notification_type='announcement', link='student-dashboard.html')
+        db.collection('announcements').add({
+            'title': title, 'body': text, 'audience': audience,
+            'optedIn': len(uids), 'sent': sent,
+            'by': request.admin['uid'], 'createdAt': fb_firestore.SERVER_TIMESTAMP,
+        })
+        _audit('announcement_sent', details={'title': title, 'audience': audience, 'sent': sent})
+        return success_response(data={'sent': sent, 'optedIn': len(uids)},
+                                message='Announcement sent to %d people who turned announcements on' % sent)
+    except Exception as e:
+        return safe_error(e, 'Could not send the announcement')
+
+
+@admin_bp.route('/announcements', methods=['GET'])
+@admin_required
+def list_announcements():
+    try:
+        rows = []
+        for d in get_firestore().collection('announcements').limit(100).stream():
+            x = d.to_dict() or {}
+            rows.append({'id': d.id, 'title': x.get('title'), 'body': x.get('body'),
+                         'audience': x.get('audience'), 'sent': x.get('sent', 0),
+                         'createdAt': _iso(x.get('createdAt'))})
+        rows.sort(key=lambda r: r.get('createdAt') or '', reverse=True)
+        return success_response(data={'announcements': rows[:20]})
+    except Exception as e:
+        return safe_error(e, 'Could not load announcements')
