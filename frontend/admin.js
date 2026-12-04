@@ -673,3 +673,59 @@
     boot();
   });
 })();
+
+/* LectureCast admin: "Send an announcement" card on the Overview tab. */
+(function () {
+  'use strict';
+
+  function init() {
+    var host = document.getElementById('tab-overview');
+    if (!host || document.getElementById('announceCard')) return;
+
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.id = 'announceCard';
+    card.innerHTML =
+      '<h2>Send an announcement</h2>' +
+      '<p class="muted small" style="margin:0 0 8px">Only people who turned Announcements on in their notification settings will receive it. Keep it to about one a week.</p>' +
+      '<input id="annTitle" type="text" maxlength="80" placeholder="Title" style="width:100%;margin-bottom:6px">' +
+      '<textarea id="annBody" maxlength="300" rows="3" placeholder="Message" style="width:100%;margin-bottom:6px"></textarea>' +
+      '<select id="annAudience" style="width:100%;margin-bottom:8px">' +
+        '<option value="all">Everyone</option><option value="students">Students only</option><option value="lecturers">Lecturers only</option>' +
+      '</select>' +
+      '<button id="annSend" class="primary">Send announcement</button>' +
+      '<div id="annResult" class="muted small" style="margin-top:8px"></div>';
+    host.appendChild(card);
+
+    document.getElementById('annSend').addEventListener('click', async function () {
+      var btn = this, out = document.getElementById('annResult');
+      var title = document.getElementById('annTitle').value.trim();
+      var body = document.getElementById('annBody').value.trim();
+      var audience = document.getElementById('annAudience').value;
+      if (title.length < 3 || body.length < 3) { out.textContent = 'Add a title and a message.'; return; }
+      if (!window.confirm('Send this announcement now?')) return;
+      btn.disabled = true; out.textContent = 'Sending…';
+      try {
+        var auth = window.LectureCastFirebase.auth;
+        var token = await auth.currentUser.getIdToken();
+        var res = await fetch('/api/admin/announcements', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: title, body: body, audience: audience })
+        });
+        var json = await res.json().catch(function () { return {}; });
+        if (!res.ok || json.success === false) throw new Error(json.message || 'Could not send.');
+        out.textContent = json.message || 'Sent.';
+        document.getElementById('annTitle').value = '';
+        document.getElementById('annBody').value = '';
+      } catch (e) {
+        out.textContent = e.message || 'Could not send.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
