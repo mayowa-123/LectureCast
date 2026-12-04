@@ -15,18 +15,9 @@
   }
 
   function mount() {
-    if (!document.body || document.getElementById('lcOfflineBar')) return;
-    var bar = document.createElement('div');
-    bar.id = 'lcOfflineBar';
-    bar.setAttribute('role', 'status');
-    bar.setAttribute('aria-live', 'polite');
-    bar.innerHTML = '<span class="lc-offline-dot"></span><span id="lcOfflineLabel">Online</span><button id="lcSyncNow" type="button" class="lc-offline-sync">Sync now</button>';
-    document.body.insertBefore(bar, document.body.firstChild);
-    var button = document.getElementById('lcSyncNow');
-    if (button) button.addEventListener('click', function () {
-      if (store) store.flush().then(update);
-    });
-    update();
+    // The outbox still syncs in the background, but its pending count should
+    // never cover the app or turn normal offline use into a persistent alert.
+    return;
   }
 
   function update() {
@@ -169,19 +160,16 @@
     status.online = true;
     update();
     refreshQueueCount();
-    toast('Connection restored. Your saved changes will sync now.', 'success');
   });
   window.addEventListener('offline', function () {
     status.online = false;
     update();
-    toast('You are offline. Changes will be saved on this device.', '');
   });
   window.addEventListener('lc:sync-start', function () { status.syncing = true; update(); });
   window.addEventListener('lc:sync-complete', function () { status.syncing = false; refreshQueueCount(); update(); });
   window.addEventListener('lc:sync-error', function (event) {
     status.syncing = false;
     refreshQueueCount();
-    if (event.detail && event.detail.lastError) toast('A saved change will retry when the connection is stable.', '');
   });
 
   document.addEventListener('DOMContentLoaded', function () {

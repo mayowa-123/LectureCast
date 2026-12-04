@@ -64,6 +64,10 @@ var BroadcastScreen = {
    * Without it, geofencing (and therefore reliable attendance) would be impossible.
    */
   _goLive: async function() {
+    if (navigator.onLine === false) {
+      Toast.error('No internet connection. Reconnect before starting the class.', 3500);
+      return;
+    }
     if (typeof Toast.info === 'function') Toast.info('Getting your location...');
     var ok = this._locationSaved ? true : await this._captureAndSaveLecturerLocation();
     if (!ok) {
@@ -95,6 +99,10 @@ var BroadcastScreen = {
   /** Starting can fail after the page already says ON AIR. Say so clearly, and let the lecturer retry. */
   _showStartFailure: function() {
     var self = this;
+    if (navigator.onLine === false || /failed to fetch|network|offline|internet/i.test(this._startError || '')) {
+      Toast.error('No internet connection. Reconnect before starting the class.', 3500);
+      return;
+    }
     var el = document.getElementById('startFailure');
     if (!el) {
       el = document.createElement('div');

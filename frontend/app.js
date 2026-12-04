@@ -60,13 +60,30 @@ var AuthState = {
   isLoggedIn:   function() { return !!this.userProfile; },
 };
 
-// Load from sessionStorage on startup
+// Load the last non-sensitive profile snapshot on startup. Firebase Auth still
+// owns credentials; this snapshot only keeps the already-known role/profile
+// available when an installed app is opened without a network connection.
 (function() {
   try {
     var raw = sessionStorage.getItem('lc_demo_user');
+    if (!raw) {
+      raw = localStorage.getItem('lc_cached_profile');
+      if (raw) sessionStorage.setItem('lc_demo_user', raw);
+    } else {
+      localStorage.setItem('lc_cached_profile', raw);
+    }
     if (raw) AuthState.userProfile = JSON.parse(raw);
   } catch(e) {}
 })();
+
+function cacheProfile(profile) {
+  if (!profile) return;
+  var raw = JSON.stringify(profile);
+  try {
+    sessionStorage.setItem('lc_demo_user', raw);
+    localStorage.setItem('lc_cached_profile', raw);
+  } catch(e) {}
+}
 
 // ── Guard — preview-safe auth checks ─────────────────────────
 var Guard = {
@@ -98,7 +115,7 @@ var Guard = {
           .collection(window.LectureCastFirebase.Collections.USERS)
           .doc(user.uid).get();
         var role = snap.exists ? snap.data().role : 'student';
-        sessionStorage.setItem('lc_demo_user', JSON.stringify(snap.data()));
+        cacheProfile(snap.data());
         window.location.href = role === 'lecturer'
           ? 'lecturer-dashboard.html' : 'student-dashboard.html';
       } catch(e) {
@@ -264,10 +281,12 @@ async function signOut() {
       await window.LectureCastFirebase.auth.signOut();
     }
     sessionStorage.removeItem('lc_demo_user');
+    localStorage.removeItem('lc_cached_profile');
     sessionStorage.removeItem('lc_active_room');
     window.location.href = 'index.html';
   } catch(e) {
     sessionStorage.removeItem('lc_demo_user');
+    localStorage.removeItem('lc_cached_profile');
     window.location.href = 'index.html';
   }
 }
@@ -295,7 +314,7 @@ document.addEventListener('DOMContentLoaded', function() {
             .collection(window.LectureCastFirebase.Collections.USERS)
             .doc(user.uid).get();
           if (snap.exists) {
-            sessionStorage.setItem('lc_demo_user', JSON.stringify(snap.data()));
+            cacheProfile(snap.data());
             AuthState.userProfile = snap.data();
             AppShell.apply();
           }
@@ -526,7 +545,10 @@ var AccountGate = {
     return (window.location.pathname.split('/').pop() || 'index.html').toLowerCase();
   },
   _profile: function() {
-    try { return JSON.parse(sessionStorage.getItem('lc_demo_user') || 'null'); } catch (e) { return null; }
+    try {
+      return JSON.parse(sessionStorage.getItem('lc_demo_user') ||
+        localStorage.getItem('lc_cached_profile') || 'null');
+    } catch (e) { return null; }
   },
   /** Returns 'suspended' | 'pending' | 'rejected' | 'revoked' | null */
   _blocked: function(p) {
@@ -559,7 +581,7 @@ var AccountGate = {
             var snap = await fb.db.collection(fb.Collections.USERS).doc(user.uid).get();
             if (snap.exists) {
               var data = snap.data();
-              sessionStorage.setItem('lc_demo_user', JSON.stringify(data));
+              cacheProfile(data);
               var why = self._blocked(data);
               if (!why) {
                 if (document.getElementById('lcGate')) window.location.reload();

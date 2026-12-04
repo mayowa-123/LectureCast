@@ -136,7 +136,19 @@
     };
     return transaction([OUTBOX], 'readwrite').then(function (tx) {
       var store = tx.objectStore(OUTBOX);
-      return requestToPromise(store.put(operation));
+      if (!operation.dedupeKey) return requestToPromise(store.put(operation));
+      return requestToPromise(store.index('dedupeKey').getAll(operation.dedupeKey)).then(function (existing) {
+        var current = existing.filter(function (row) { return row.status !== 'done'; })[0];
+        if (current) {
+          operation.opId = current.opId;
+          operation.createdAt = current.createdAt || operation.createdAt;
+        }
+        var writes = [requestToPromise(store.put(operation))];
+        existing.forEach(function (row) {
+          if (row.opId !== operation.opId && row.status !== 'syncing') writes.push(requestToPromise(store.delete(row.opId)));
+        });
+        return Promise.all(writes);
+      });
     }).then(function () {
       emit('lc:queue-changed', operation);
       flush();
@@ -175,15 +187,21 @@
   function registerHandler(type, handler) { handlers[type] = handler; }
 
   var flushing = false;
+  var flushTimer = null;
+  var MAX_OPERATIONS_PER_FLUSH = 3;
+  var FLUSH_GAP_MS = 250;
   function flush() {
     if (flushing || !navigator.onLine) return Promise.resolve({ skipped: true });
     flushing = true;
     emit('lc:sync-start');
     return listQueue().then(function (rows) {
+      var processed = 0;
       return rows.reduce(function (chain, operation) {
         return chain.then(function () {
+          if (processed >= MAX_OPERATIONS_PER_FLUSH) return;
           if (!navigator.onLine || !handlers[operation.type]) return;
           if (operation.nextRetryAt && operation.nextRetryAt > Date.now()) return;
+          processed += 1;
           operation.status = 'syncing';
           return updateOperation(operation).then(function () {
             return Promise.resolve(handlers[operation.type](operation.payload, operation)).then(function () {
@@ -199,7 +217,14 @@
             });
           });
         });
-      }, Promise.resolve());
+      }, Promise.resolve()).then(function () {
+        if (navigator.onLine && processed >= MAX_OPERATIONS_PER_FLUSH && !flushTimer) {
+          flushTimer = setTimeout(function () {
+            flushTimer = null;
+            flush();
+          }, FLUSH_GAP_MS);
+        }
+      });
     }).finally(function () {
       flushing = false;
       emit('lc:sync-complete');

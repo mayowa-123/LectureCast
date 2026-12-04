@@ -456,6 +456,10 @@ var LecturerRooms = {
 
   // An ended class is final. "Next class" makes a fresh, separate one with the same details.
   _nextClass: async function(room, btn) {
+    if (navigator.onLine === false) {
+      Toast.error('No internet connection. Connect to create a class.', 3500);
+      return;
+    }
     setLoading(btn, true);
     try {
       await RoomsModule.createRoom({
@@ -467,7 +471,11 @@ var LecturerRooms = {
       this._syncChips();
       this._render();
     } catch (e) {
-      Toast.error('Could not create the next class.');
+      if (navigator.onLine === false || /failed to fetch|network|offline|internet/i.test((e && e.message) || '')) {
+        Toast.error('No internet connection. Connect to create a class.', 3500);
+      } else {
+        Toast.error('Could not create the next class.');
+      }
     } finally {
       setLoading(btn, false);
     }

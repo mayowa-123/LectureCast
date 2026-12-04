@@ -196,6 +196,10 @@ var LecturerDashboard = {
     if (!university)  { Toast.error('Please select a university.');   return; }
     if (!faculty)     { Toast.error('Please select a faculty.');      return; }
     if (!department)  { Toast.error('Please select a department.');   return; }
+    if (navigator.onLine === false) {
+      Toast.error('No internet connection. Connect to create a class.', 3500);
+      return;
+    }
 
     var btn = document.getElementById('confirmCreateRoom');
     setLoading(btn, true);
@@ -213,7 +217,12 @@ var LecturerDashboard = {
         if (el) el.value = '';
       });
     } catch(err) {
-      Toast.error('Could not create room: ' + (err.message || 'Unknown error'));
+      var message = err && err.message || '';
+      if (navigator.onLine === false || /failed to fetch|network|offline|internet/i.test(message)) {
+        Toast.error('No internet connection. Connect to create a class.', 3500);
+      } else {
+        Toast.error('Could not create room: ' + (message || 'Unknown error'));
+      }
     } finally {
       setLoading(btn, false);
     }
