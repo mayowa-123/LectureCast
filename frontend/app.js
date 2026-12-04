@@ -637,3 +637,25 @@ var AccountGate = {
 };
 window.AccountGate = AccountGate;
 document.addEventListener('DOMContentLoaded', function() { AccountGate.init(); });
+
+/* ── LectureCast extras (compact layout, countdowns, scheduled classes) ── */
+(function () {
+  try {
+    var page = (location.pathname.split('/').pop() || 'index.html');
+    var plain = ['index.html', 'login.html', 'signup.html', 'broadcaster.html', 'listening-room.html'];
+    if (plain.indexOf(page) === -1 && !document.getElementById('lc-compact-css')) {
+      var link = document.createElement('link');
+      link.id = 'lc-compact-css';
+      link.rel = 'stylesheet';
+      link.href = 'compact.css';
+      document.head.appendChild(link);
+    }
+    if (!document.getElementById('lc-upcoming-js')) {
+      var sc = document.createElement('script');
+      sc.id = 'lc-upcoming-js';
+      sc.src = 'upcoming.js';
+      sc.async = true;
+      document.body.appendChild(sc);
+    }
+  } catch (e) {}
+})();
