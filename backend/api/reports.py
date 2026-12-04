@@ -20,6 +20,7 @@ from firebase_admin import firestore as fb_firestore
 from backend.services.firebase import get_firestore
 from backend.utils.helpers import require_auth, success_response, error_response, safe_error
 from backend.utils.ratelimit import _allow
+from backend.services.notifications import notify_many, admin_uids
 
 logger = logging.getLogger('lecturecast')
 reports_bp = Blueprint('reports', __name__)
@@ -115,6 +116,12 @@ def create_report():
             'createdAt':     fb_firestore.SERVER_TIMESTAMP,
             'updatedAt':     fb_firestore.SERVER_TIMESTAMP,
         })
+        try:
+            notify_many(admin_uids(), 'New problem report',
+                        '%s: %s' % (CATEGORIES[category], message[:80]),
+                        category='admin', notification_type='admin_report', link='admin.html')
+        except Exception:
+            pass
         return success_response(message='Thank you. Your report was sent.')
     except Exception as e:
         return safe_error(e, 'Could not send your report. Please try again.')
