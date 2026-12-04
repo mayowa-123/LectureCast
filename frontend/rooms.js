@@ -130,7 +130,29 @@ var RoomsModule = {
   },
 
   // ── START BROADCAST ───────────────────────────────────────
+  // Small authenticated call to our own backend
+  callApi: async function(path, method, body) {
+    var user = (typeof auth !== 'undefined' && auth.currentUser) ||
+               (window.LectureCastFirebase && window.LectureCastFirebase.auth && window.LectureCastFirebase.auth.currentUser);
+    if (!user) throw new Error('Please sign in again.');
+    var token = await user.getIdToken();
+    var res = await fetch('/api/rooms' + path, {
+      method: method || 'POST',
+      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    var json = await res.json().catch(function() { return {}; });
+    if (!res.ok || json.success === false) throw new Error(json.message || 'Request failed.');
+    return json.data || {};
+  },
+
   startBroadcast: async function(roomId) {
+    // If this class was scheduled, mark the schedule as used
+    var scheduledNow = false;
+    try {
+      var pre = await db.collection(Collections.ROOMS).doc(roomId).get();
+      scheduledNow = !!(pre.exists && pre.data().scheduleStatus === 'scheduled');
+    } catch (e) {}
     await db.collection(Collections.ROOMS).doc(roomId).update({
       status:    'live',
       startedAt: serverTimestamp(),
@@ -142,6 +164,7 @@ var RoomsModule = {
       studentCount:  0,
       peakStudents:  0,
       endReason:     null,
+      scheduleStatus: scheduledNow ? 'started' : firebase.firestore.FieldValue.delete(),
     });
     await rtdb.ref(RTPaths.room(roomId)).update({
       isLive:    true,
@@ -182,12 +205,19 @@ var RoomsModule = {
     // The class is over, so nobody is "in class" any more. This also clears old leftover entries.
     // Best effort only: ending the class must never fail because of this.
     try { await rtdb.ref(RTPaths.roomStudents(roomId)).remove(); } catch (e) {}
+
+    // Tell the backend so the lecturer gets a summary and students get their attendance result.
+    // Never blocks or breaks ending the class.
+    try { this.callApi('/' + encodeURIComponent(roomId) + '/notify-ended', 'POST').catch(function() {}); } catch (e) {}
   },
 
   // ── DELETE ROOM ───────────────────────────────────────────
   deleteRoom: async function(roomId) {
     try {
       var snap = await db.collection(Collections.ROOMS).doc(roomId).get();
+      var info = snap.exists ? snap.data() : {};
+      if (info.status === 'live')  { Toast.error('This class is live. End it first.'); return; }
+      if (info.status === 'ended') { Toast.error('Ended classes are kept for attendance records.'); return; }
       var code = snap.exists ? snap.data().code : null;
       await db.collection(Collections.ROOMS).doc(roomId).delete();
       await rtdb.ref(RTPaths.room(roomId)).remove();
@@ -199,10 +229,15 @@ var RoomsModule = {
     }
   },
 
-  confirmDeleteRoom: function(roomId, courseName) {
-    if (window.confirm('Delete "' + courseName + '"? This cannot be undone.')) {
-      this.deleteRoom(roomId);
-    }
+  confirmDeleteRoom: async function(roomId, courseName) {
+    if (!window.confirm('Delete "' + courseName + '"? This cannot be undone.')) return;
+    try {
+      var snap = await db.collection(Collections.ROOMS).doc(roomId).get();
+      if (snap.exists && snap.data().scheduleStatus === 'scheduled' && snap.data().status === 'idle') {
+        await this.callApi('/' + encodeURIComponent(roomId) + '/unschedule', 'POST').catch(function() {});
+      }
+    } catch (e) {}
+    this.deleteRoom(roomId);
   },
 
   // ── LISTEN STUDENT COUNT (live) ───────────────────────────
@@ -219,6 +254,20 @@ var RoomsModule = {
   },
 
   // ── RENDER HELPERS ────────────────────────────────────────
+  _scheduleLine: function(room) {
+    if (room.status !== 'idle' || room.scheduleStatus !== 'scheduled' || !room.scheduledAt) return '';
+    var ms = room.scheduledAt.toMillis ? room.scheduledAt.toMillis() : 0;
+    if (!ms) return '';
+    var when = new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+    var diff = ms - Date.now(), text;
+    if (diff <= 0) text = 'Time to start';
+    else {
+      var mins = Math.floor(diff / 60000), d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60;
+      text = d > 0 ? 'Starts in ' + d + 'd ' + h + 'h' : (h > 0 ? 'Starts in ' + h + 'h ' + m + 'm' : 'Starts in ' + Math.max(m, 1) + 'm');
+    }
+    return '<div class="lc-sched-line"><span>' + when + '</span><span class="lc-countdown" data-countdown="' + ms + '">' + text + '</span></div>';
+  },
+
   renderActiveRoomCard: function(room) {
     return '<div class="room-card" data-room-id="' + room.id + '">' +
       '<div class="room-card-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>' +
@@ -230,10 +279,12 @@ var RoomsModule = {
           '<span class="room-card-meta-item"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg> ' + (room.studentCount || 0) + ' students</span>' +
           (room.status === 'live' ? '<span class="badge badge-success" style="font-size:0.6875rem"><span class="dot dot-success" style="width:6px;height:6px"></span>LIVE</span>' : '') +
         '</div>' +
+        RoomsModule._scheduleLine(room) +
       '</div>' +
       '<div class="room-card-actions">' +
         '<button class="btn btn-primary btn-sm" onclick="window.location.href=\'broadcaster.html?id=' + room.id + '\'">' +
           '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Start</button>' +
+        (room.status === 'idle' ? '<button class="btn btn-secondary btn-sm" onclick="window.location.href=\'lecturer-rooms.html?schedule=' + room.id + '\'">' + (room.scheduleStatus === 'scheduled' ? 'Reschedule' : 'Schedule') + '</button>' : '') +
         '<button class="btn btn-secondary btn-sm" onclick="RoomsModule.confirmDeleteRoom(\'' + room.id + '\', \'' + (room.courseCode || '') + '\')">Delete</button>' +
       '</div>' +
     '</div>';
