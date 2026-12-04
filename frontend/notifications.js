@@ -13,7 +13,7 @@
     if (document.getElementById(styleId)) return;
     var style = document.createElement('style');
     style.id = styleId;
-    style.textContent = '#lc-notifications-panel{position:fixed;z-index:9999;top:68px;right:12px;width:min(390px,calc(100vw - 24px));max-height:min(70vh,560px);overflow:auto;background:var(--surface,#fff);color:var(--text,#17202a);border:1px solid var(--border,#e5e7eb);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.18)}.lc-n-head{position:sticky;top:0;background:inherit;display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border,#e5e7eb)}.lc-n-list{padding:6px 12px}.lc-n-item{display:block;width:100%;text-align:left;padding:12px 8px;border:0;border-bottom:1px solid var(--border,#e5e7eb);background:transparent;color:inherit;cursor:pointer}.lc-n-item.unread{background:rgba(34,197,94,.08)}.lc-n-title{font-weight:700;font-size:14px}.lc-n-body{font-size:13px;opacity:.82;margin-top:4px}.lc-n-meta{font-size:11px;opacity:.6;margin-top:6px}.lc-n-actions{display:flex;gap:10px;align-items:center}.lc-n-link{border:0;background:none;color:var(--primary,#16a34a);font-size:12px;font-weight:700;cursor:pointer}.lc-n-empty{padding:28px 16px;text-align:center;opacity:.7;font-size:13px}.lc-n-enable{margin:10px 12px;padding:10px 12px;border-radius:9px;background:rgba(34,197,94,.1);font-size:12px}.lc-n-enable button{margin-left:8px;border:0;background:var(--primary,#16a34a);color:white;border-radius:7px;padding:7px 10px}#notifBtn{position:relative}#notifDot:not(.hidden){display:block;width:8px;height:8px;border-radius:50%;background:#ef4444;position:absolute;right:7px;top:7px}';
+    style.textContent = '#lc-notifications-panel{position:fixed;z-index:9999;top:68px;right:12px;width:min(390px,calc(100vw - 24px));max-height:min(70vh,560px);overflow:auto;background:var(--surface,#fff);color:var(--text,#17202a);border:1px solid var(--border,#e5e7eb);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.18)}.lc-n-head{position:sticky;top:0;background:inherit;display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border,#e5e7eb)}.lc-n-list{padding:6px 12px}.lc-n-item{display:block;width:100%;text-align:left;padding:12px 8px;border:0;border-bottom:1px solid var(--border,#e5e7eb);background:transparent;color:inherit;cursor:pointer}.lc-n-item.unread{background:rgba(34,197,94,.08)}.lc-n-title{font-weight:700;font-size:14px}.lc-n-body{font-size:13px;opacity:.82;margin-top:4px}.lc-n-meta{font-size:11px;opacity:.6;margin-top:6px}.lc-n-actions{display:flex;gap:10px;align-items:center}.lc-n-link{border:0;background:none;color:var(--primary,#16a34a);font-size:12px;font-weight:700;cursor:pointer}.lc-n-empty{padding:28px 16px;text-align:center;opacity:.7;font-size:13px}.lc-n-enable{margin:10px 12px;padding:10px 12px;border-radius:9px;background:rgba(34,197,94,.1);font-size:12px}.lc-n-enable button{margin-left:8px;border:0;background:var(--primary,#16a34a);color:white;border-radius:7px;padding:7px 10px}.lc-n-set{padding:6px 14px 12px}.lc-n-set h4{margin:8px 0 6px;font-size:13px}.lc-n-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--border,#e5e7eb)}.lc-n-row small{display:block;opacity:.65;font-size:11px;margin-top:2px}.lc-n-row strong{font-size:13px}.lc-n-sw{appearance:none;-webkit-appearance:none;width:42px;height:24px;border-radius:12px;background:#cbd5e1;position:relative;flex-shrink:0;cursor:pointer;border:0;transition:background .15s}.lc-n-sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}.lc-n-sw:checked{background:var(--primary,#0a7ea4)}.lc-n-sw:checked::after{left:21px}.lc-n-sw:disabled{opacity:.6}#notifBtn{position:relative}#notifDot:not(.hidden){display:block;width:8px;height:8px;border-radius:50%;background:#ef4444;position:absolute;right:7px;top:7px}';
     document.head.appendChild(style);
   }
 
@@ -82,6 +82,7 @@
       '<div class="lc-n-head">' +
         '<strong>Notifications</strong>' +
         '<div class="lc-n-actions">' +
+          '<button class="lc-n-link" data-lc-action="settings">Settings</button>' +
           '<button class="lc-n-link" data-lc-action="read-all">Mark all read</button>' +
           '<button class="lc-n-link" data-lc-action="close" aria-label="Close notifications">Close</button>' +
         '</div>' +
@@ -90,6 +91,7 @@
         'Enable push notifications on this device ' +
         '<button type="button" data-lc-action="enable-push">Enable</button>' +
       '</div>' +
+      '<div class="lc-n-set" id="lc-n-set" hidden></div>' +
       '<div class="lc-n-list" id="lc-n-list">' +
         '<div class="lc-n-empty">Loading notifications…</div>' +
       '</div>';
@@ -108,6 +110,9 @@
   async function load() {
     var panel = ensurePanel();
     var list = panel.querySelector('#lc-n-list');
+    var setBox = panel.querySelector('#lc-n-set');
+    if (setBox) setBox.hidden = true;
+    list.hidden = false;
 
     list.innerHTML =
       '<div class="lc-n-empty">Loading notifications…</div>';
@@ -234,6 +239,58 @@
     }
   }
 
+  var SETTINGS_ROWS = [
+    { key: 'classes', title: 'Classes', note: 'Class is live, reminders, schedule changes, class ended' },
+    { key: 'attendance', title: 'Attendance', note: 'Confirmation when your attendance is recorded' },
+    { key: 'announcements', title: 'Announcements', note: 'News and updates from LectureCast (about once a week at most)' }
+  ];
+
+  async function toggleSettings() {
+    var panel = ensurePanel();
+    var box = panel.querySelector('#lc-n-set');
+    var list = panel.querySelector('#lc-n-list');
+
+    if (!box.hidden) {            // close settings, go back to the list
+      box.hidden = true;
+      list.hidden = false;
+      return;
+    }
+
+    box.hidden = false;
+    list.hidden = true;
+    box.innerHTML = '<div class="lc-n-empty">Loading settings…</div>';
+
+    try {
+      var data = await api('/preferences');
+      var prefs = data.prefs || {};
+      box.innerHTML =
+        '<h4>Choose what you get</h4>' +
+        SETTINGS_ROWS.map(function (row) {
+          return '<label class="lc-n-row"><span><strong>' + row.title + '</strong><small>' + row.note + '</small></span>' +
+            '<input type="checkbox" class="lc-n-sw" data-lc-pref="' + row.key + '"' + (prefs[row.key] ? ' checked' : '') + '></label>';
+        }).join('') +
+        '<div class="lc-n-row"><span><strong>Account and security</strong><small>Approvals, support replies and account changes. Always on.</small></span>' +
+        '<input type="checkbox" class="lc-n-sw" checked disabled></div>';
+
+      Array.prototype.forEach.call(box.querySelectorAll('[data-lc-pref]'), function (input) {
+        input.addEventListener('change', async function () {
+          var body = {}; body[input.getAttribute('data-lc-pref')] = input.checked;
+          input.disabled = true;
+          try {
+            await api('/preferences', { method: 'PUT', body: JSON.stringify({ prefs: body }) });
+          } catch (error) {
+            input.checked = !input.checked;
+            if (window.Toast && Toast.error) Toast.error(error.message);
+          } finally {
+            input.disabled = false;
+          }
+        });
+      });
+    } catch (error) {
+      box.innerHTML = '<div class="lc-n-empty">Could not load settings. Try again.</div>';
+    }
+  }
+
   async function handlePanelClick(event) {
     var action = event.target.closest('[data-lc-action]');
 
@@ -242,6 +299,11 @@
 
       if (kind === 'close') {
         ensurePanel().hidden = true;
+        return;
+      }
+
+      if (kind === 'settings') {
+        toggleSettings();
         return;
       }
 
