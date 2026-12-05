@@ -58,6 +58,23 @@
     return result.data || {};
   }
 
+  async function setAppEnabled(enabled) {
+    var token = await idToken();
+    var response = await fetch('/api/users/preferences', {
+      method: 'PUT',
+      headers: {
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ notifications: !!enabled })
+    });
+    var result = await response.json().catch(function () { return {}; });
+    if (!response.ok || result.success === false) {
+      throw new Error(result.message || 'Could not update notification preference.');
+    }
+    return result;
+  }
+
   function setUnread(count) {
     var dot = document.getElementById('notifDot');
     if (!dot) return;
@@ -208,10 +225,8 @@
     }
   }
 
-  /* Ask for push automatically, like location/microphone.
-     - Already allowed: silently re-register this device's token on every load.
-     - Not asked yet: ask on the user's first tap (Chrome blocks prompts without a tap).
-     - Blocked: do nothing (the browser will not allow asking again). */
+  /* Keep already-granted push registrations alive, but do not ask for
+     permission on an unrelated page tap. Profile is the explicit control. */
   var autoPushStarted = false;
 
   function autoPush() {
@@ -221,14 +236,6 @@
 
     if (Notification.permission === 'granted') {
       enablePush(true).catch(function () {});
-    } else if (Notification.permission === 'default') {
-      var ask = function () {
-        document.removeEventListener('click', ask, true);
-        document.removeEventListener('touchend', ask, true);
-        enablePush().catch(function () {});
-      };
-      document.addEventListener('click', ask, true);
-      document.addEventListener('touchend', ask, true);
     }
   }
 
@@ -427,6 +434,7 @@
   window.LectureCastNotifications = {
     init: bind,
     enablePush: enablePush,
+    setEnabled: setAppEnabled,
     refresh: load
   };
 

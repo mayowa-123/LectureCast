@@ -102,13 +102,32 @@ var ProfileScreen = {
       self._savePref('darkMode', e.target.checked);
     });
 
-    // Other toggles
-    var toggleMap = { toggleScreenAwake:'screenAwake', toggleNotifications:'notifications' };
+    // Screen awake is a local device preference.
+    var toggleMap = { toggleScreenAwake:'screenAwake' };
     Object.keys(toggleMap).forEach(function(elId) {
       var el = document.getElementById(elId);
       if (el) el.addEventListener('change', function(e) {
         self._savePref(toggleMap[elId], e.target.checked);
       });
+    });
+
+    // Notifications are a real browser/device permission, not only a local switch.
+    var notificationToggle = document.getElementById('toggleNotifications');
+    if (notificationToggle) notificationToggle.addEventListener('change', async function(e) {
+      var enabled = e.target.checked;
+      e.target.disabled = true;
+      try {
+        if (!window.LectureCastNotifications) throw new Error('Notification controls are unavailable right now.');
+        if (enabled) await window.LectureCastNotifications.enablePush();
+        await window.LectureCastNotifications.setEnabled(enabled);
+        await self._savePref('notifications', enabled);
+        if (!enabled && window.Toast) Toast.info('LectureCast notifications are off.');
+      } catch (error) {
+        e.target.checked = !enabled;
+        if (window.Toast) Toast.error(userFriendlyError(error, 'Notifications could not be updated. Please check your device settings.'));
+      } finally {
+        e.target.disabled = false;
+      }
     });
 
     // Volume sliders

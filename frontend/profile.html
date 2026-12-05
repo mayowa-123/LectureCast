@@ -180,6 +180,15 @@
       </div>
     </div>
 
+    <!-- ── My Library ───────────────────────────────────────── -->
+    <div class="settings-section">
+      <div class="settings-section-title">My Library</div>
+      <p class="body-sm text-muted" style="margin:0 0 12px">Your saved recordings and class materials stay inside LectureCast and are available offline.</p>
+      <div id="savedLibraryList">
+        <div class="empty-state"><p>Loading your library...</p></div>
+      </div>
+    </div>
+
     <!-- ── Privacy & Security ─────────────────────────────── -->
     <div class="settings-section">
       <div class="settings-section-title">Privacy &amp; Security</div>
@@ -315,9 +324,10 @@
 <script src="universities.js"></script>
   <script src="firebase-config.js"></script>
 <script src="app.js"></script>
+<script src="notifications.js"></script>
+<script src="offline-store.js"></script>
+<script src="offline-ui.js"></script>
+<script src="downloads.js"></script>
 <script src="profile.js"></script>
-
-  <script src="offline-store.js"></script>
-  <script src="offline-ui.js"></script>
 </body>
 </html>

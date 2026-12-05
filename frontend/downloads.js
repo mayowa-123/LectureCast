@@ -79,7 +79,13 @@
         var meta = [lecturer, formatDate(item.recordedAt || item.savedAt)].join(' · ');
         var body = item.type === 'note' || item.type === 'question'
           ? '<p style="margin:8px 0 0; white-space:pre-wrap; color:var(--text-muted)">' + esc(item.text || item.content || '') + '</p>'
-          : (item.type === 'recording' && url ? '<audio controls preload="metadata" style="width:100%; margin-top:10px" src="' + url + '"></audio>' : '<p class="body-sm text-muted" style="margin-top:8px">Saved in LectureCast for offline access.</p>');
+          : (item.type === 'recording' && url ?
+            '<audio controls preload="metadata" style="width:100%; margin-top:10px" src="' + url + '"></audio>' +
+            '<div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+              '<button class="btn btn-secondary btn-sm" type="button" data-library-skip="-15">−15s</button>' +
+              '<button class="btn btn-secondary btn-sm" type="button" data-library-skip="15">+15s</button>' +
+              '<label class="body-sm text-muted" style="display:flex;align-items:center;gap:5px;margin-left:auto">Speed <select class="form-input btn-sm" data-library-speed style="width:auto;padding:4px 8px"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>' +
+            '</div>' : '<p class="body-sm text-muted" style="margin-top:8px">Saved in LectureCast for offline access.</p>');
         return '<article class="info-card" style="margin-bottom:12px" data-saved-id="' + esc(item.id) + '">' +
           '<div style="display:flex; gap:10px; align-items:flex-start">' +
             '<div class="class-card-icon" style="flex:0 0 auto"><span style="font-size:0.7rem;font-weight:700">' + esc(typeLabel(item.type).split(' ')[0]) + '</span></div>' +
@@ -91,6 +97,18 @@
       container.querySelectorAll('[data-library-remove]').forEach(function (button) {
         button.addEventListener('click', function () {
           remove(button.getAttribute('data-library-remove')).then(function () { render(container); if (window.Toast) Toast.success('Removed from LectureCast.'); });
+        });
+      });
+      container.querySelectorAll('[data-library-skip]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          var player = button.closest('[data-saved-id]').querySelector('audio');
+          if (player) player.currentTime = Math.max(0, Math.min(player.duration || Infinity, player.currentTime + Number(button.getAttribute('data-library-skip'))));
+        });
+      });
+      container.querySelectorAll('[data-library-speed]').forEach(function (select) {
+        select.addEventListener('change', function () {
+          var player = select.closest('[data-saved-id]').querySelector('audio');
+          if (player) player.playbackRate = Number(select.value);
         });
       });
     });

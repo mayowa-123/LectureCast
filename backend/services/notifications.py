@@ -59,6 +59,13 @@ def save_prefs(uid, incoming):
 def category_allowed(uid, category):
     if category in ALWAYS_ON or category not in CATEGORY_DEFAULTS:
         return True
+    try:
+        profile = get_firestore().collection('users').document(uid).get().to_dict() or {}
+        app_prefs = profile.get('preferences') or {}
+        if app_prefs.get('notifications') is False:
+            return False
+    except Exception:
+        logger.exception('Could not read master notification preference for %s', uid)
     return get_prefs(uid).get(category, True)
 
 
