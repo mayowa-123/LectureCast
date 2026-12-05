@@ -21,9 +21,15 @@
   </header>
 
   <main class="page-content">
-    <div class="seg-btns" style="width:100%; margin-bottom:20px" role="tablist" aria-label="Library sections">
-      <button class="seg-btn active" id="recordingsTab" role="tab" aria-selected="true">Recordings</button>
-      <button class="seg-btn" id="pdfsTab" role="tab" aria-selected="false">PDFs</button>
+    <div style="display:flex;flex-direction:column;gap:10px;width:100%;margin-bottom:20px" role="tablist" aria-label="Library sections">
+      <button class="settings-row" id="recordingsTab" role="tab" aria-selected="true" style="width:100%;border:1px solid var(--primary);cursor:pointer;text-align:left">
+        <span class="settings-row-label">Recordings</span><span class="settings-row-value">Audio</span>
+        <span aria-hidden="true">›</span>
+      </button>
+      <button class="settings-row" id="pdfsTab" role="tab" aria-selected="false" style="width:100%;cursor:pointer;text-align:left">
+        <span class="settings-row-label">PDFs</span><span class="settings-row-value">Class materials</span>
+        <span aria-hidden="true">›</span>
+      </button>
     </div>
 
     <section id="recordingsPanel" role="tabpanel">

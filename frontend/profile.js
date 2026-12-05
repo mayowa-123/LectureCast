@@ -78,7 +78,16 @@ var ProfileScreen = {
     var prefs = (this.profile && this.profile.preferences) || {};
     var setCheck = function(id, val) { var e=document.getElementById(id); if(e) e.checked=val; };
     setCheck('toggleScreenAwake',   prefs.screenAwake   !== false);
-    setCheck('toggleNotifications', prefs.notifications !== false);
+    var localNotificationState = null;
+    try {
+      var stored = localStorage.getItem('lc_notifications_enabled');
+      if (stored !== null) localNotificationState = stored === 'true';
+    } catch (e) {}
+    var permissionBlocked = typeof Notification !== 'undefined' && Notification.permission === 'denied';
+    var notificationsEnabled = localNotificationState !== null ? localNotificationState : prefs.notifications !== false;
+    if (permissionBlocked) notificationsEnabled = false;
+    setCheck('toggleNotifications', notificationsEnabled);
+    this._renderNotificationStatus(notificationsEnabled);
     setCheck('toggleDarkMode',      prefs.darkMode      || Theme.isDark());
 
     // Sliders
@@ -128,9 +137,11 @@ var ProfileScreen = {
         if (enabled) await window.LectureCastNotifications.enablePush();
         await window.LectureCastNotifications.setEnabled(enabled);
         await self._savePref('notifications', enabled);
+        self._renderNotificationStatus(enabled);
         if (!enabled && window.Toast) Toast.info('LectureCast notifications are off.');
       } catch (error) {
         e.target.checked = !enabled;
+        self._renderNotificationStatus(!enabled);
         if (window.Toast) Toast.error(userFriendlyError(error, 'Notifications could not be updated. Please check your device settings.'));
       } finally {
         e.target.disabled = false;
@@ -187,6 +198,16 @@ var ProfileScreen = {
     });
   },
 
+  _renderNotificationStatus: function(enabled) {
+    var status = document.getElementById('notificationPermissionStatus');
+    if (!status) return;
+    if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+      status.textContent = 'Blocked by your phone or browser. Allow notifications in site settings to turn them on.';
+      return;
+    }
+    status.textContent = enabled ? 'Notifications are on for this device.' : 'Notifications are off for this device.';
+  },
+
   _bindSlider: function(sliderId, pctId, prefKey) {
     var self   = this;
     var slider = document.getElementById(sliderId);
@@ -216,6 +237,9 @@ var ProfileScreen = {
       this.profile = Object.assign({}, this.profile || {});
       this.profile.preferences = Object.assign({}, this.profile.preferences || {});
       this.profile.preferences[key] = value;
+      if (key === 'notifications') {
+        try { localStorage.setItem('lc_notifications_enabled', String(value)); } catch (storageError) {}
+      }
       try {
         sessionStorage.setItem('lc_demo_user', JSON.stringify(this.profile));
         localStorage.setItem('lc_cached_profile', JSON.stringify(this.profile));

@@ -122,6 +122,8 @@
     var isRecordings = tab === 'recordings';
     recordingsTab.classList.toggle('active', isRecordings);
     pdfsTab.classList.toggle('active', !isRecordings);
+    recordingsTab.style.borderColor = isRecordings ? 'var(--primary)' : 'var(--border)';
+    pdfsTab.style.borderColor = isRecordings ? 'var(--border)' : 'var(--primary)';
     recordingsTab.setAttribute('aria-selected', String(isRecordings));
     pdfsTab.setAttribute('aria-selected', String(!isRecordings));
     recordingsPanel.hidden = !isRecordings;
