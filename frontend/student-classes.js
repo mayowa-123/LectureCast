@@ -205,7 +205,16 @@ var StudentClassesPage = {
         var roomPromises = [];
 
         // Newest first, last 30 days, at most 50 (done here so no Firestore index is required)
-        var ms = function(d) { var t = d.data().joinedAt; return t && t.toMillis ? t.toMillis() : 0; };
+        var ms = function(d) {
+          var t = d.data().joinedAt;
+          if (!t) return 0;
+          if (t.toMillis) return t.toMillis();
+          if (t.toDate) return t.toDate().getTime();
+          if (typeof t === 'object' && typeof t.seconds === 'number') return t.seconds * 1000;
+          if (typeof t === 'number') return t < 100000000000 ? t * 1000 : t;
+          var parsed = Date.parse(t);
+          return isNaN(parsed) ? 0 : parsed;
+        };
         var recentDocs = attendanceSnap.docs
           .filter(function(d) { return ms(d) >= thirtyDaysAgo.getTime(); })
           .sort(function(a, b) { return ms(b) - ms(a); })

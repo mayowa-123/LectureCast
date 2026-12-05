@@ -29,9 +29,15 @@ var AttendanceScreen = {
 
   _toDate: function(ts) {
     if (!ts) return null;
-    if (ts.toDate) return ts.toDate();
+    if (typeof ts.toDate === 'function') return ts.toDate();
     if (ts instanceof Date) return ts;
-    if (typeof ts === 'number') return new Date(ts);
+    if (typeof ts === 'object' && typeof ts.seconds === 'number') return new Date(ts.seconds * 1000 + Math.floor((ts.nanoseconds || 0) / 1000000));
+    if (typeof ts === 'object' && typeof ts._seconds === 'number') return new Date(ts._seconds * 1000 + Math.floor((ts._nanoseconds || 0) / 1000000));
+    if (typeof ts === 'number') return new Date(ts < 100000000000 ? ts * 1000 : ts);
+    if (typeof ts === 'string') {
+      var parsed = Date.parse(ts);
+      return isNaN(parsed) ? null : new Date(parsed);
+    }
     return null;
   },
 
@@ -67,7 +73,10 @@ var AttendanceScreen = {
         .get();
 
       // Sorted here (newest first) so no Firestore index is required
-      var ms = function(r) { var t = r.joinedAt; return t && t.toMillis ? t.toMillis() : (typeof t === 'number' ? t : 0); };
+      var ms = function(r) {
+        var d = AttendanceScreen._toDate(r.joinedAt);
+        return d ? d.getTime() : 0;
+      };
       this.records = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); })
         .sort(function(a, b) { return ms(b) - ms(a); })
         .slice(0, 200);

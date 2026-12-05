@@ -1,6 +1,6 @@
 /* ============================================================
    LectureCast — notes.js
-   Live notes: real-time sync from Realtime DB, download, share
+   Live notes: real-time sync from Realtime DB, in-app save, share
    ============================================================ */
 
 var rtdb    = window.LectureCastFirebase.rtdb;
@@ -101,21 +101,25 @@ var NotesScreen = {
     var self = this;
     var dlBtn = document.getElementById('downloadNotesBtn');
     var shBtn = document.getElementById('shareNotesBtn');
-    if (dlBtn) dlBtn.addEventListener('click', function() { self._download(); });
+    if (dlBtn) dlBtn.addEventListener('click', function() { self._saveInLectureCast(); });
     if (shBtn) shBtn.addEventListener('click', function() { self._share(); });
   },
 
-  _download: function() {
-    if (!this.content) { Toast.error('No notes to download yet.'); return; }
-    var blob = new Blob([this.content], { type: 'text/plain' });
-    var url  = URL.createObjectURL(blob);
-    var a    = document.createElement('a');
-    var code = (this.roomData && this.roomData.courseCode) || 'lecture';
-    a.href     = url;
-    a.download = code + '_notes.txt';
-    a.click();
-    URL.revokeObjectURL(url);
-    Toast.success('Notes downloaded!');
+  _saveInLectureCast: function() {
+    if (!this.content) { Toast.error('No notes to save yet.'); return; }
+    var save = window.LectureCastDownloads && window.LectureCastDownloads.saveNote;
+    if (!save) { Toast.error('Offline saving is not available right now.'); return; }
+    save(this.content, {
+      roomId: this.roomId,
+      courseCode: this.roomData && this.roomData.courseCode || '',
+      courseTitle: this.roomData && this.roomData.courseTitle || '',
+      lecturerName: this.roomData && this.roomData.lecturerName || 'Lecturer',
+      savedAt: Date.now()
+    }).then(function() {
+      Toast.success('Notes saved in LectureCast for offline access.');
+    }).catch(function() {
+      Toast.error('Could not save notes on this device.');
+    });
   },
 
   _share: async function() {

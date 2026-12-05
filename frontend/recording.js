@@ -1,5 +1,5 @@
 // LectureCast Recording Module - FIXED
-// Captures lecture audio stream and saves directly to phone
+// Captures lecture audio stream and saves inside LectureCast for offline playback
 // Uses the analyzer stream which is recording-safe
 
 class LectureRecorder {
@@ -187,11 +187,11 @@ class LectureRecorder {
 
     // Save file after chunks are processed
     setTimeout(() => {
-      this.saveRecordingToPhone();
+      this.saveRecordingToLibrary();
     }, 500);
   }
 
-  saveRecordingToPhone() {
+  saveRecordingToLibrary() {
     if (this.recordedChunks.length === 0) {
       this.showStatus('❌ No audio recorded. Try recording again.', 'error');
       return;
@@ -215,23 +215,34 @@ class LectureRecorder {
       const timeStr = now.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' }).replace(/:/g, '-');
       const filename = `Lecture-${dateStr}-${timeStr}.${fileExtension}`;
 
-      // Create download link
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const room = window.ListeningScreen && window.ListeningScreen.roomData || {};
+      const user = window.LectureCastFirebase && window.LectureCastFirebase.auth && window.LectureCastFirebase.auth.currentUser;
+      let demoUser = null;
+      try { demoUser = JSON.parse(sessionStorage.getItem('lc_demo_user') || 'null'); } catch (e) {}
+      const durationSeconds = this.startTime ? Math.max(0, Math.round((Date.now() - this.startTime) / 1000)) : 0;
+      const save = window.LectureCastDownloads && window.LectureCastDownloads.saveRecording;
+      if (!save) throw new Error('LectureCast offline library is unavailable');
 
-      // Reset
-      this.recordedChunks = [];
-      this.timerDisplay.textContent = '00:00';
-      
-      const sizeMB = (blob.size / 1024 / 1024).toFixed(2);
-      console.log('[Recording] Saved:', filename, 'Size:', sizeMB + 'MB');
-      this.showStatus(`✅ Recording saved: ${filename} (${sizeMB}MB)`, 'success');
+      save(blob, {
+        title: `${room.courseCode || 'Lecture'} recording`,
+        filename: filename,
+        roomId: window.ListeningScreen && window.ListeningScreen.roomId || null,
+        courseCode: room.courseCode || '',
+        courseTitle: room.courseTitle || '',
+        lecturerName: room.lecturerName || 'Lecturer',
+        studentName: (demoUser && (demoUser.fullName || demoUser.displayName)) || (user && user.displayName) || 'Student',
+        recordedAt: now.getTime(),
+        durationSeconds: durationSeconds
+      }).then(() => {
+        this.recordedChunks = [];
+        this.timerDisplay.textContent = '00:00';
+        const sizeMB = (blob.size / 1024 / 1024).toFixed(2);
+        console.log('[Recording] Saved inside LectureCast:', filename, 'Size:', sizeMB + 'MB');
+        this.showStatus(`✅ Saved in LectureCast for offline playback (${sizeMB}MB)`, 'success');
+      }).catch((err) => {
+        console.error('[Recording] Library save error:', err);
+        this.showStatus('Could not save this recording in LectureCast. Please try again.', 'error');
+      });
     } catch (err) {
       console.error('[Recording] Save error:', err);
       this.showStatus('Error saving recording: ' + err.message, 'error');

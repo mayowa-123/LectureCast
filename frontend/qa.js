@@ -89,6 +89,20 @@ var QAScreen = {
         if (window.LectureCastOffline) {
           window.LectureCastOffline.put('rtdb:question', child.key, child.val(), { roomId: self.roomId, path: RTPaths.roomQuestions(self.roomId) + '/' + child.key, pending: false }).catch(function() {});
         }
+        if (window.LectureCastDownloads) {
+          var question = child.val() || {};
+          window.LectureCastDownloads.save({
+            id: 'question:' + self.roomId + ':' + child.key,
+            type: 'question',
+            title: 'Class question',
+            text: question.text || '',
+            roomId: self.roomId,
+            courseCode: self.roomData && self.roomData.courseCode || '',
+            courseTitle: self.roomData && self.roomData.courseTitle || '',
+            lecturerName: self.roomData && self.roomData.lecturerName || 'Lecturer',
+            recordedAt: question.timestamp || Date.now()
+          }).catch(function() {});
+        }
       });
       if (!remoteQuestions.length && navigator.onLine === false) return;
       self.questions = remoteQuestions;

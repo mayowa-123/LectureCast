@@ -37,7 +37,7 @@ var SHELL = [
   './admin.js', './analytics.js', './attendance.js', './audio-engine.js',
   './broadcast-host.js', './broadcast.js', './enrollment-manager.js',
   './lecturer-attendance.js', './lecturer-dashboard.js', './lecturer-rooms.js',
-  './listening.js', './live-host.js', './live-now.js', './location-service.js',
+  './listening.js', './live-host.js', './live-now.js', './location-service.js', './downloads.js',
   './notes.js', './notifications.js', './profile.js', './qa.js', './recording.js',
   './report.js', './rooms.js', './schedule.js', './student-classes.js',
   './student-dashboard.js', './upcoming.js', './webrtc.js',

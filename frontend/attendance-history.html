@@ -106,6 +106,13 @@
       <div class="empty-state"><p>Loading...</p></div>
     </div>
 
+    <!-- ── Saved in LectureCast ────────────────────────────── -->
+    <p class="h4 mb-12" style="margin-top:28px">Saved in LectureCast</p>
+    <p class="body-sm text-muted mb-12">Your recordings and class notes stay inside LectureCast and remain available offline.</p>
+    <div id="savedLibraryList">
+      <div class="empty-state"><p>Loading saved items...</p></div>
+    </div>
+
   </main>
 
   <!-- ── Bottom Nav ────────────────────────────────────────── -->
@@ -150,9 +157,9 @@
 <div id="toast-container"></div>
 <script src="firebase-config.js"></script>
 <script src="app.js"></script>
+<script src="offline-store.js"></script>
+<script src="offline-ui.js"></script>
+<script src="downloads.js"></script>
 <script src="attendance.js"></script>
-
-  <script src="offline-store.js"></script>
-  <script src="offline-ui.js"></script>
 </body>
 </html>
