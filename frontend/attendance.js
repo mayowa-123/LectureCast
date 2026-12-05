@@ -19,16 +19,11 @@ function atEsc(s) {
 var AttendanceScreen = {
   records: [],
   _roomCache: {},
-  _filterIndex: 0,
-  _filters: [
-    { label: 'All time',     test: function()  { return true; } },
-    { label: 'Last 7 days',  test: function(d) { return Date.now() - d.getTime() <= 7 * 86400000; } },
-    { label: 'Last 30 days', test: function(d) { return Date.now() - d.getTime() <= 30 * 86400000; } },
-    { label: 'This month',   test: function(d) { var n = new Date(); return d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear(); } }
-  ],
 
   init: async function() {
     this._bindUI();
+    var monthLabel = document.getElementById('statMonthLabel');
+    if (monthLabel) monthLabel.textContent = new Date().toLocaleDateString('en-GB', { month: 'long' });
     await this._loadRecords();
   },
 
@@ -187,10 +182,22 @@ var AttendanceScreen = {
     var container = document.getElementById('historyList');
     if (!container) return;
 
-    var filter = this._filters[this._filterIndex];
+    var selected = (document.getElementById('dateRangeSelect') || {}).value || 'month';
+    var now = new Date();
+    var startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    var startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+    var endOfLastMonth = startOfMonth;
     var rows = this.records.filter(function(r) {
       var d = self._toDate(r.joinedAt);
-      return d && filter.test(d);
+      if (!d) return false;
+      var time = d.getTime();
+      if (selected === 'today') return time >= startOfToday;
+      if (selected === '7') return time >= Date.now() - 7 * 86400000;
+      if (selected === '30') return time >= Date.now() - 30 * 86400000;
+      if (selected === 'month') return time >= startOfMonth;
+      if (selected === 'last-month') return time >= startOfLastMonth && time < endOfLastMonth;
+      return true;
     });
 
     if (!rows.length) {
@@ -222,20 +229,10 @@ var AttendanceScreen = {
     }).join('');
   },
 
-  /** Tapping the date button cycles: All time, Last 7 days, Last 30 days, This month. */
-  _cycleFilter: function() {
-    this._filterIndex = (this._filterIndex + 1) % this._filters.length;
-    var label = document.getElementById('dateRangeLabel');
-    if (label) label.textContent = this._filters[this._filterIndex].label;
-    this._renderList();
-  },
-
   _bindUI: function() {
     var self = this;
-    ['dateRangeBtn', 'calendarFilterBtn'].forEach(function(id) {
-      var btn = document.getElementById(id);
-      if (btn) btn.addEventListener('click', function() { self._cycleFilter(); });
-    });
+    var select = document.getElementById('dateRangeSelect');
+    if (select) select.addEventListener('change', function() { self._renderList(); });
   },
 };
 

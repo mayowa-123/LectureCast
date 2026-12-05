@@ -419,7 +419,8 @@ var StudentDashboard = {
         Toast.error('Room not found');
       }
     }).catch(function(err) {
-      Toast.error('Error joining room: ' + err.message);
+      console.error('[Join] room lookup failed:', err);
+      Toast.error(userFriendlyError(err, 'We could not find or join that class. Please check the code and try again.'));
     });
   },
 

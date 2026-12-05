@@ -248,7 +248,7 @@ var ListeningScreen = {
           roomId: self.roomId || '', at: Date.now()
         }));
       } catch (e) {}
-      Toast.error('Could not connect: ' + (err.message || 'Check your connection.'));
+      Toast.error(userFriendlyError(err, 'We could not connect you to the class. Please check your connection and try again.'));
     }
   },
 

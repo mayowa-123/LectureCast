@@ -339,7 +339,8 @@
         `;
         showAiResult('Lecture Summary', html, summary.summary || '');
       } catch (err) {
-        Toast.error(err.message);
+        console.error('[AI] summary failed:', err);
+        Toast.error(userFriendlyError(err, 'We could not create a summary right now. Please try again.'));
       } finally {
         hideAiLoading();
       }
@@ -359,7 +360,8 @@
         }
         showAiResult('AI Study Notes', `<div style="white-space: pre-wrap;">${notes}</div>`, notes);
       } catch (err) {
-        Toast.error(err.message);
+        console.error('[AI] notes failed:', err);
+        Toast.error(userFriendlyError(err, 'We could not create notes right now. Please try again.'));
       } finally {
         hideAiLoading();
       }
@@ -376,7 +378,8 @@
         const html = `<p>${answerText}</p>` + (answer.sources ? `<p><strong>Sources:</strong> ${answer.sources.join(', ')}</p>` : '');
         showAiResult('AI Answer', html, answerText);
       }).catch(err => {
-        Toast.error(err.message);
+        console.error('[AI] question failed:', err);
+        Toast.error(userFriendlyError(err, 'We could not answer that right now. Please try again.'));
       }).finally(() => {
         hideAiLoading();
       });

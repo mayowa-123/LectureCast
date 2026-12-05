@@ -127,7 +127,16 @@ var AnalyticsScreen = {
       return;
     }
 
-    var cutoff = period === 'all' ? 0 : Date.now() - parseInt(period, 10) * 86400000;
+    var now = new Date();
+    var startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    var startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+    var endOfLastMonth = startOfMonth;
+    var cutoff = period === 'all' ? 0
+      : period === 'today' ? startOfToday
+      : period === 'month' ? startOfMonth
+      : period === 'last-month' ? startOfLastMonth
+      : Date.now() - parseInt(period, 10) * 86400000;
 
     // Build "classes" (room + day) with who came
     var sessions = {};      // key -> { roomId, day, students: {uid: seconds|null} }
@@ -135,7 +144,7 @@ var AnalyticsScreen = {
     rooms.forEach(function(room) {
       (self._att[room.id] || []).forEach(function(r) {
         var j = self._toDate(r.joinedAt);
-        if (!j || j.getTime() < cutoff) return;
+        if (!j || j.getTime() < cutoff || (period === 'last-month' && j.getTime() >= endOfLastMonth)) return;
         records.push(r);
         var day = self._dayKey(j);
         var key = room.id + '|' + day;

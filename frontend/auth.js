@@ -20,19 +20,19 @@ function friendlyError(code) {
     'auth/invalid-email':         'Please enter a valid email address.',
     'auth/user-disabled':         'This account has been disabled.',
     'auth/too-many-requests':     'Too many attempts. Please wait a moment.',
-    'auth/network-request-failed':'Network error. Check your connection.',
+    'auth/network-request-failed':'You appear to be offline. Please reconnect and try again.',
     'auth/email-already-in-use':  'An account already exists with that email.',
     'auth/weak-password':         'Password must be at least 6 characters.',
     'auth/popup-closed-by-user':  'Sign-in was cancelled.',
     'auth/invalid-credential':    'Email or password is incorrect.',
-    'auth/unauthorized-domain':   'Google sign-in is not allowed on this website yet. In Firebase, go to Authentication > Settings > Authorized domains and add "' + window.location.hostname + '".',
-    'auth/operation-not-allowed': 'Google sign-in is switched off. In Firebase, go to Authentication > Sign-in method and enable Google.',
+    'auth/unauthorized-domain':   'Google sign-in is not available here yet. Please use email and password, or contact support.',
+    'auth/operation-not-allowed': 'Google sign-in is temporarily unavailable. Please use email and password instead.',
     'auth/popup-blocked':         'Your browser blocked the Google window. Allow pop-ups for this site and try again.',
     'auth/cancelled-popup-request':'Sign-in was cancelled.',
     'auth/account-exists-with-different-credential': 'An account with this email already exists. Sign in with your email and password instead.',
     'auth/web-storage-unsupported':'Your browser is blocking storage needed to sign in. Turn off private mode or try Chrome.',
   };
-  return map[code] || ('Something went wrong' + (code ? ' (' + code + ')' : '') + '. Please try again.');
+  return map[code] || 'Something went wrong. Please try again.';
 }
 
 // Google blocks sign-in inside other apps' built-in browsers (WhatsApp, Facebook, etc.)

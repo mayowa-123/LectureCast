@@ -142,7 +142,8 @@
       toast('Thank you. Your report was sent.', 'success');
       loadList();
     } catch (e) {
-      toast(e.message || 'Could not send your report.', 'error');
+      console.error('[Report] submit failed:', e);
+      toast(userFriendlyError(e, 'We could not send your report right now. Please try again.'), 'error');
     }
     btn.disabled = false; btn.textContent = 'Send report';
   }

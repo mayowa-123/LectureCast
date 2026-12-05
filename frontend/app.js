@@ -27,6 +27,26 @@ var Toast = {
   info:    function(msg, d) { this.show(msg, 'info',    d); },
 };
 
+// Keep technical service errors in the console, but show people a useful next
+// step instead of Firebase, fetch, or authentication jargon.
+function userFriendlyError(error, fallback) {
+  var code = String(error && error.code || '').toLowerCase();
+  var raw = String(error && error.message || error || '').toLowerCase();
+  if (navigator.onLine === false || /failed to fetch|network|offline|timed out|timeout|unavailable/.test(raw) || code.indexOf('network') !== -1) {
+    return 'You appear to be offline. Please reconnect and try again.';
+  }
+  if (code === 'permission-denied' || code === 'auth/unauthorized' || /permission denied|unauthorized/.test(raw)) {
+    return 'You do not have permission to do that. Please check your account and try again.';
+  }
+  if (code === 'auth/user-not-found') return 'We could not find an account with those details.';
+  if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') return 'Those sign-in details are not correct. Please try again.';
+  if (code === 'auth/too-many-requests') return 'Too many attempts. Please wait a little and try again.';
+  if (/requires an index|failed-precondition/.test(raw) || code === 'failed-precondition') {
+    return 'This information is temporarily unavailable. Please try again shortly.';
+  }
+  return fallback || 'Something went wrong. Please try again.';
+}
+
 // ── Theme ─────────────────────────────────────────────────────
 var Theme = {
   init: function() {
@@ -326,6 +346,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 // ── Expose globals ────────────────────────────────────────────
 window.Toast       = Toast;
+window.userFriendlyError = userFriendlyError;
 window.Theme       = Theme;
 window.AuthState   = AuthState;
 window.Guard       = Guard;

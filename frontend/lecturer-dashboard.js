@@ -221,7 +221,8 @@ var LecturerDashboard = {
       if (navigator.onLine === false || /failed to fetch|network|offline|internet/i.test(message)) {
         Toast.error('No internet connection. Connect to create a class.', 3500);
       } else {
-        Toast.error('Could not create room: ' + (message || 'Unknown error'));
+        console.error('[Rooms] create failed:', err);
+        Toast.error(userFriendlyError(err, 'We could not create this class. Please check the details and try again.'));
       }
     } finally {
       setLoading(btn, false);

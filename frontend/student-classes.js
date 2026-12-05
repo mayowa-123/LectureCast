@@ -312,7 +312,8 @@ var StudentClassesPage = {
       await EnrollmentManager.dropClass(uid, roomId);
       Toast.success('Dropped ' + courseCode);
     } catch(e) {
-      Toast.error('Could not drop class: ' + e.message);
+      console.error('[Classes] drop failed:', e);
+      Toast.error(userFriendlyError(e, 'We could not remove this class right now. Please try again.'));
     }
   },
 

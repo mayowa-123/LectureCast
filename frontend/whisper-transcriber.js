@@ -187,7 +187,7 @@
           this._fails++;
           console.warn('[Whisper] upload failed (' + this._fails + '):', e && e.message);
           if (this._fails === 3 && typeof Toast !== 'undefined') {
-            try { Toast.error('Live transcription problem: ' + ((e && e.message) || 'unknown')); } catch (x) {}
+            try { Toast.error(userFriendlyError(e, 'Live transcription is temporarily unavailable. Your class audio is not affected.')); } catch (x) {}
           }
         }
       }

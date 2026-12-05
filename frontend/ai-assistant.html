@@ -420,7 +420,8 @@
                 hideLoading();
             }).catch(err => {
                 hideLoading();
-                showError(err.message);
+                console.error('[AI] summary failed:', err);
+                showError('We could not create a summary right now. Please try again.');
             });
         }
 
@@ -449,7 +450,8 @@
                 hideLoading();
             }).catch(err => {
                 hideLoading();
-                showError(err.message);
+                console.error('[AI] notes failed:', err);
+                showError('We could not create notes right now. Please try again.');
             });
         }
 
@@ -472,7 +474,8 @@
                 document.getElementById('question-input').value = '';
             }).catch(err => {
                 hideLoading();
-                showError(err.message);
+                console.error('[AI] question failed:', err);
+                showError('We could not answer that right now. Please try again.');
             });
         }
 

@@ -887,7 +887,8 @@ var BroadcastScreen = {
       Toast.success('Broadcast ended.');
       setTimeout(function() { window.location.href = 'lecturer-dashboard.html'; }, 800);
     } catch(err) {
-      Toast.error('Error ending broadcast: ' + (err.message || 'unknown'));
+      console.error('[Broadcast] end failed:', err);
+      Toast.error(userFriendlyError(err, 'The class could not be ended right now. Please try again.'));
     }
   },
 

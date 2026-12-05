@@ -145,9 +145,10 @@
           Notification.permission !== 'granted');
       }
     } catch (error) {
+      console.error('[Notifications] load failed:', error);
       list.innerHTML =
         '<div class="lc-n-empty">' +
-          escapeHtml(error.message) +
+          'Notifications are temporarily unavailable. Please try again.' +
         '</div>';
     }
   }
@@ -162,22 +163,16 @@
     }
 
     if (!window.LC_FCM_VAPID_KEY) {
-      throw new Error(
-        'Add the Firebase Web Push VAPID public key before enabling push.'
-      );
+      throw new Error('Push notifications are not available yet.');
     }
 
     if (!firebase.messaging || !firebase.messaging.isSupported) {
-      throw new Error(
-        'Firebase Messaging is not available in this browser.'
-      );
+      throw new Error('Push notifications are not supported in this browser.');
     }
 
     var supported = await firebase.messaging.isSupported();
     if (!supported) {
-      throw new Error(
-        'This browser does not support Firebase web push.'
-      );
+      throw new Error('Push notifications are not supported in this browser.');
     }
 
     var permission = await Notification.requestPermission();
@@ -195,9 +190,7 @@
       serviceWorkerRegistration: registration
     });
 
-    if (!token) {
-      throw new Error('Firebase did not return a push token.');
-    }
+    if (!token) throw new Error('Push notifications could not be enabled.');
 
     await api('/devices', {
       method: 'POST',
@@ -280,7 +273,8 @@
             await api('/preferences', { method: 'PUT', body: JSON.stringify({ prefs: body }) });
           } catch (error) {
             input.checked = !input.checked;
-            if (window.Toast && Toast.error) Toast.error(error.message);
+            console.error('[Notifications] preference update failed:', error);
+            if (window.Toast && Toast.error) Toast.error(userFriendlyError(error, 'We could not update that notification setting. Please try again.'));
           } finally {
             input.disabled = false;
           }
@@ -311,10 +305,11 @@
         try {
           await enablePush();
         } catch (error) {
+          console.error('[Notifications] push setup failed:', error);
           if (window.Toast && Toast.error) {
-            Toast.error(error.message);
+            Toast.error(userFriendlyError(error, 'Notifications could not be turned on. Please check your phone settings and try again.'));
           } else {
-            alert(error.message);
+            alert('Notifications could not be turned on. Please check your phone settings and try again.');
           }
         }
         return;
@@ -328,8 +323,9 @@
           });
           await load();
         } catch (error) {
+          console.error('[Notifications] mark all read failed:', error);
           if (window.Toast && Toast.error) {
-            Toast.error(error.message);
+            Toast.error(userFriendlyError(error, 'We could not mark your notifications as read. Please try again.'));
           }
         }
         return;

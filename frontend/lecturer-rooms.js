@@ -438,7 +438,8 @@ var LecturerRooms = {
       Modal.close('scheduleModal');
       Toast.success('Class scheduled. Students have been told.');
     } catch (e) {
-      Toast.error(e.message || 'Could not schedule the class.');
+      console.error('[Schedule] save failed:', e);
+      Toast.error(userFriendlyError(e, 'We could not schedule this class. Please try again.'));
     } finally {
       setLoading(btn, false);
     }
@@ -450,7 +451,8 @@ var LecturerRooms = {
       await RoomsModule.callApi('/' + encodeURIComponent(room.id) + '/unschedule', 'POST');
       Toast.success('Schedule cancelled.');
     } catch (e) {
-      Toast.error(e.message || 'Could not cancel the schedule.');
+      console.error('[Schedule] cancel failed:', e);
+      Toast.error(userFriendlyError(e, 'We could not cancel this schedule. Please try again.'));
     }
   },
 
