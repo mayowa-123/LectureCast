@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>My Library — LectureCast</title>
+  <link rel="stylesheet" href="main.css">
+  <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="responsive.css">
+  <link rel="stylesheet" href="offline.css">
+  <link rel="manifest" href="manifest.json">
+</head>
+<body data-role="student">
+<div class="app-page">
+  <header class="app-bar">
+    <a href="profile.html" class="app-bar-btn" aria-label="Back to Profile">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+    </a>
+    <h1 class="app-bar-title">My Library</h1>
+    <div style="width:40px"></div>
+  </header>
+
+  <main class="page-content">
+    <div class="seg-btns" style="width:100%; margin-bottom:20px" role="tablist" aria-label="Library sections">
+      <button class="seg-btn active" id="recordingsTab" role="tab" aria-selected="true">Recordings</button>
+      <button class="seg-btn" id="pdfsTab" role="tab" aria-selected="false">PDFs</button>
+    </div>
+
+    <section id="recordingsPanel" role="tabpanel">
+      <div id="recordingsList"><div class="empty-state"><p>Loading recordings...</p></div></div>
+    </section>
+    <section id="pdfsPanel" role="tabpanel" hidden>
+      <div id="pdfsList"><div class="empty-state"><p>PDFs saved from your classes will appear here.</p></div></div>
+    </section>
+
+    <section id="audioPlayerPanel" hidden style="margin-top:18px">
+      <button class="btn btn-text btn-sm" id="closePlayerBtn" type="button" style="padding-left:0">← Back to recordings</button>
+      <div class="info-card" style="margin-top:8px; text-align:center; padding:24px 16px">
+        <div id="playerDisc" style="width:118px;height:118px;border-radius:50%;margin:0 auto 18px;background:radial-gradient(circle at center,#334155 0 8%,#0f172a 9% 22%,#475569 23% 25%,#111827 26% 48%,#64748b 49% 51%,#0b1220 52%);box-shadow:0 8px 20px rgba(0,0,0,.24);display:flex;align-items:center;justify-content:center">
+          <div style="width:24px;height:24px;border-radius:50%;background:var(--primary);border:4px solid var(--surface-1)"></div>
+        </div>
+        <h2 id="playerTitle" style="font-size:1.05rem;margin:0 0 4px">Lecture recording</h2>
+        <p id="playerMeta" class="body-sm text-muted" style="margin:0 0 18px"></p>
+        <input id="playerSeek" type="range" min="0" max="100" value="0" style="width:100%;accent-color:var(--primary)" aria-label="Seek recording">
+        <div style="display:flex;justify-content:space-between;font-size:.75rem;color:var(--text-muted);margin-top:4px"><span id="playerCurrent">0:00</span><span id="playerDuration">0:00</span></div>
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px">
+          <button class="btn btn-secondary btn-sm" id="playerBack15" type="button">−15s</button>
+          <button class="btn btn-primary" id="playerPlay" type="button" aria-label="Play recording" style="min-width:90px">Play</button>
+          <button class="btn btn-secondary btn-sm" id="playerForward15" type="button">+15s</button>
+          <select class="form-input btn-sm" id="playerSpeed" aria-label="Playback speed" style="width:auto;padding:6px 8px"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+        </div>
+        <audio id="libraryAudio" preload="metadata" style="display:none"></audio>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <a href="student-dashboard.html" class="nav-item">Home</a>
+    <a href="student-classes.html" class="nav-item">My Classes</a>
+    <a href="live-now.html" class="nav-item">Live</a>
+    <a href="attendance-history.html" class="nav-item">History</a>
+    <a href="profile.html" class="nav-item active">Profile</a>
+  </nav>
+</div>
+<div id="toast-container"></div>
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="offline-store.js"></script>
+<script src="offline-ui.js"></script>
+<script src="downloads.js"></script>
+<script src="library.js"></script>
+</body>
+</html>

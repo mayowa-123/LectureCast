@@ -95,6 +95,13 @@ var ProfileScreen = {
   _bindUI: function() {
     var self = this;
 
+    var libraryRow = document.getElementById('myLibraryRow');
+    if (libraryRow) {
+      var openLibrary = function() { window.location.href = 'library.html'; };
+      libraryRow.addEventListener('click', openLibrary);
+      libraryRow.addEventListener('keydown', function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLibrary(); } });
+    }
+
     // Dark mode
     var dmToggle = document.getElementById('toggleDarkMode');
     if (dmToggle) dmToggle.addEventListener('change', function(e) {

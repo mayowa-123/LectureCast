@@ -231,6 +231,7 @@ class LectureRecorder {
         courseTitle: room.courseTitle || '',
         lecturerName: room.lecturerName || 'Lecturer',
         studentName: (demoUser && (demoUser.fullName || demoUser.displayName)) || (user && user.displayName) || 'Student',
+        attendanceAt: window.ListeningScreen && window.ListeningScreen._joinedAtMs || this.startTime || now.getTime(),
         recordedAt: now.getTime(),
         durationSeconds: durationSeconds
       }).then(() => {
