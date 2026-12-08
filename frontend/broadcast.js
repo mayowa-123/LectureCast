@@ -55,7 +55,13 @@ var BroadcastScreen = {
     this.roomId = params.get('id');
     if (!this.roomId) { window.location.href = 'lecturer-dashboard.html'; return; }
 
-    await this._loadRoom();
+    if (navigator.onLine === false) {
+      Toast.error('No internet connection. Connect before starting this class.', 3500);
+      return;
+    }
+
+    var loaded = await this._loadRoom();
+    if (!loaded) return;
     await this._goLive();
   },
 
@@ -201,14 +207,17 @@ var BroadcastScreen = {
   _loadRoom: async function() {
     try {
       var snap = await db.collection(Collections.ROOMS).doc(this.roomId).get();
-      if (!snap.exists) { window.location.href = 'lecturer-dashboard.html'; return; }
+      if (!snap.exists) {
+        Toast.error('This class could not be found. Please return to My Rooms.');
+        return false;
+      }
       this.roomData = snap.data();
 
       // An ended class is final. It cannot be opened for broadcasting again.
       if (this.roomData.status === 'ended') {
         if (window.Toast && Toast.error) Toast.error('This class has ended. Create the next class from My Rooms.');
         setTimeout(function() { window.location.href = 'lecturer-rooms.html'; }, 1200);
-        return;
+        return false;
       }
 
       var codeEl = document.getElementById('barCourseCode');
@@ -216,9 +225,11 @@ var BroadcastScreen = {
       if (codeEl) codeEl.textContent = this.roomData.courseCode  || '';
       if (nameEl) nameEl.textContent = this.roomData.courseTitle || '';
       document.title = (this.roomData.courseCode || '') + ' — Broadcasting';
+      return true;
     } catch(e) {
       console.error('Load room failed:', e);
-      window.location.href = 'lecturer-dashboard.html';
+      Toast.error(userFriendlyError(e, 'This class is not available right now. Please try again when you are connected.'), 3500);
+      return false;
     }
   },
 

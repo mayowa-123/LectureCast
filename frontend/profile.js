@@ -287,16 +287,52 @@ var ProfileScreen = {
 
     var btn = document.getElementById('saveEditBtn');
     setLoading(btn, true);
+    var saveLocally = function(screen) {
+      screen.profile = Object.assign({}, screen.profile || {}, changes);
+      try {
+        sessionStorage.setItem('lc_demo_user', JSON.stringify(screen.profile));
+        localStorage.setItem('lc_cached_profile', JSON.stringify(screen.profile));
+      } catch (storageError) {}
+      if (window.LectureCastOffline) {
+        window.LectureCastOffline.put('profile', uid, screen.profile, { uid: uid }).catch(function() {});
+      }
+      screen._renderProfile();
+    };
     try {
-      await db.collection(Collections.USERS).doc(uid).update(changes);
-      this.profile = Object.assign({}, this.profile || {}, changes);
-      try { sessionStorage.setItem('lc_demo_user', JSON.stringify(this.profile)); } catch(e) {}
+      if (navigator.onLine === false) {
+        saveLocally(this);
+        if (window.LectureCastOfflineUI) {
+          await window.LectureCastOfflineUI.queueFirestoreUpdate('users', uid, changes, 'profile:update:' + uid);
+        }
+        Modal.close('editProfileModal');
+        Toast.info('Name saved on this device. It will sync when you are online.', 4000);
+        return;
+      }
+      var profileUpdate = db.collection(Collections.USERS).doc(uid).update(changes);
+      await Promise.race([
+        profileUpdate,
+        new Promise(function(_, reject) {
+          setTimeout(function() { reject(new Error('Profile update timed out while waiting for a connection.')); }, 10000);
+        })
+      ]);
+      saveLocally(this);
       this._renderProfile();
       Modal.close('editProfileModal');
       Toast.success('Profile updated!');
     } catch(e) {
       console.error('Profile update failed:', e);
-      Toast.error('Could not update profile.');
+      if (navigator.onLine === false || /failed to fetch|network|offline|unavailable|timeout/i.test(String(e && e.message || e))) {
+        saveLocally(this);
+        try {
+          if (window.LectureCastOfflineUI) await window.LectureCastOfflineUI.queueFirestoreUpdate('users', uid, changes, 'profile:update:' + uid);
+          Modal.close('editProfileModal');
+          Toast.info('Name saved on this device. It will sync when you are online.', 4000);
+        } catch (queueError) {
+          Toast.error('Name saved on this device, but it could not be queued for sync.', 4000);
+        }
+      } else {
+        Toast.error(userFriendlyError(e, 'Could not update your profile.'));
+      }
     } finally {
       setLoading(btn, false);
     }

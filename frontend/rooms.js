@@ -136,11 +136,17 @@ var RoomsModule = {
                (window.LectureCastFirebase && window.LectureCastFirebase.auth && window.LectureCastFirebase.auth.currentUser);
     if (!user) throw new Error('Please sign in again.');
     var token = await user.getIdToken();
-    var res = await fetch('/api/rooms' + path, {
+    var request = fetch('/api/rooms' + path, {
       method: method || 'POST',
       headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined
     });
+    var res = await Promise.race([
+      request,
+      new Promise(function(_, reject) {
+        setTimeout(function() { reject(new Error('Request timed out while waiting for a connection.')); }, 10000);
+      })
+    ]);
     var json = await res.json().catch(function() { return {}; });
     if (!res.ok || json.success === false) throw new Error(json.message || 'Request failed.');
     return json.data || {};

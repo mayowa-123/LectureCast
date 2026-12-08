@@ -44,11 +44,32 @@ var LecturerRooms = {
     this._bindUI();
     this._ticker = setInterval(function() { self._tickCountdowns(); }, 30000);
 
+    if (window.LectureCastOfflineUI) {
+      window.LectureCastOfflineUI.getPageCache('lecturer-rooms:' + uid).then(function(cached) {
+        if (!cached || !Array.isArray(cached.rooms)) return;
+        self.rooms = cached.rooms;
+        self._render();
+      }).catch(function() {});
+    }
+
     // Single equality filter: no Firestore index needed. Sorting is done below.
     this._unsub = db.collection(Collections.ROOMS).where('lecturerId', '==', uid)
       .onSnapshot(function(snap) {
-        self.rooms = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); });
+        var byId = {};
+        (self.rooms || []).forEach(function(room) { if (room && room.id) byId[room.id] = room; });
+        var changes = snap.docChanges();
+        if (!self._roomsSnapshotSeen) {
+          byId = {};
+          snap.docs.forEach(function(d) { byId[d.id] = Object.assign({ id: d.id }, d.data()); });
+        }
+        changes.forEach(function(change) {
+          if (change.type === 'removed') delete byId[change.doc.id];
+          else byId[change.doc.id] = Object.assign({ id: change.doc.id }, change.doc.data());
+        });
+        self._roomsSnapshotSeen = true;
+        self.rooms = Object.keys(byId).map(function(id) { return byId[id]; });
         self._render();
+        if (window.LectureCastOfflineUI) window.LectureCastOfflineUI.cachePage('lecturer-rooms:' + uid, { rooms: self.rooms }).catch(function() {});
         // Arrived from the dashboard's "Schedule" button: open the schedule sheet once
         if (!self._deepLinkDone) {
           self._deepLinkDone = true;
@@ -60,7 +81,9 @@ var LecturerRooms = {
         }
       }, function(err) {
         console.error('[LecturerRooms] load failed:', err);
-        container.innerHTML = '<div class="empty-state"><p>Could not load your rooms. Check your connection and try again.</p></div>';
+        if (!self.rooms || !self.rooms.length) {
+          container.innerHTML = '<div class="empty-state"><p>Could not load your rooms right now. Your saved rooms will remain available when the connection returns.</p></div>';
+        }
       });
   },
 
@@ -268,11 +291,17 @@ var LecturerRooms = {
       if (!btn) return;
       var action = btn.dataset.action, id = btn.dataset.id, room = id ? self._find(id) : null;
 
-      if (action === 'schedule' && room)   self._openSchedule(room);
+      if (action === 'schedule' && room) {
+        if (navigator.onLine === false) { Toast.error('No internet connection. Connect to schedule this class.', 3500); return; }
+        self._openSchedule(room);
+      }
       if (action === 'unschedule' && room) self._unschedule(room);
       if (action === 'next' && room)       self._nextClass(room, btn);
       if (action === 'hide')               self._hide(id);
-      if (action === 'open')       window.location.href = 'broadcaster.html?id=' + encodeURIComponent(id);
+      if (action === 'open') {
+        if (navigator.onLine === false) { Toast.error('No internet connection. Connect before starting this class.', 3500); return; }
+        window.location.href = 'broadcaster.html?id=' + encodeURIComponent(id);
+      }
       if (action === 'attendance') window.location.href = 'lecturer-attendance.html?room=' + encodeURIComponent(id);
       if (action === 'copy')       self._copy(btn.dataset.code);
       if (action === 'edit' && room)   self._openEdit(room);
@@ -323,6 +352,7 @@ var LecturerRooms = {
   },
 
   _saveEdit: async function() {
+    if (navigator.onLine === false) { Toast.error('No internet connection. Connect before editing this class.', 3500); return; }
     var code  = document.getElementById('editCourseCode').value.trim().toUpperCase();
     var title = document.getElementById('editCourseTitle').value.trim();
     if (code.length < 2 || title.length < 2) { Toast.error('Enter the course code and title.'); return; }
@@ -423,6 +453,7 @@ var LecturerRooms = {
   },
 
   _saveSchedule: async function() {
+    if (navigator.onLine === false) { Toast.error('No internet connection. Connect before saving this schedule.', 3500); return; }
     var value = document.getElementById('schedWhen').value;
     if (!value) { Toast.error('Pick a date and time.'); return; }
     var when = new Date(value);
@@ -447,6 +478,7 @@ var LecturerRooms = {
 
   _unschedule: async function(room) {
     if (!window.confirm('Cancel the schedule for "' + (room.courseCode || 'this class') + '"?\n\nStudents will be told it is cancelled.')) return;
+    if (navigator.onLine === false) { Toast.error('No internet connection. Connect before cancelling this schedule.', 3500); return; }
     try {
       await RoomsModule.callApi('/' + encodeURIComponent(room.id) + '/unschedule', 'POST');
       Toast.success('Schedule cancelled.');

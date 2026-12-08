@@ -141,6 +141,18 @@
     });
   }
 
+  // Page data cache: render the last useful screen immediately, then let the
+  // Firestore listener merge only the documents that actually changed.
+  function cachePage(key, value) {
+    if (!store) return Promise.resolve(value);
+    return store.put('page-cache', key, value, { cacheKey: key }).then(function () { return value; });
+  }
+
+  function getPageCache(key) {
+    if (!store) return Promise.resolve(null);
+    return store.get('page-cache', key).then(function (row) { return row ? row.data : null; });
+  }
+
   window.LectureCastOfflineUI = {
     update: update,
     refreshQueueCount: refreshQueueCount,
@@ -153,7 +165,9 @@
     queueFirestoreSet: queueFirestoreSet,
     queueFirestorePathSet: queueFirestorePathSet,
     queueFirestoreUpdate: queueFirestoreUpdate,
-    saveDraft: saveDraft
+    saveDraft: saveDraft,
+    cachePage: cachePage,
+    getPageCache: getPageCache
   };
 
   window.addEventListener('online', function () {

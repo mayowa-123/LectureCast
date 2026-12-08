@@ -8,6 +8,8 @@ import secrets
 import string
 from datetime import datetime
 from functools import wraps
+
+from backend.utils.lecturer_policy import trusted_lecturer_email
 from flask import request, jsonify
 from backend.services.firebase import verify_token, get_firestore
 
@@ -107,8 +109,25 @@ def require_lecturer(f):
                 return error_response('Only lecturers can do this', 403)
             if profile.get('suspended') is True:
                 return error_response('This account has been suspended', 403)
-            # Explicit False only: older lecturer accounts have no value until they are approved
-            # once from the admin page, and must not be locked out before that.
+            # Institutional lecturer accounts are trusted automatically. This
+            # also upgrades older trusted-domain lecturer profiles the next
+            # time they use a lecturer-only server feature. Deliberate admin
+            # rejection/revocation still takes precedence.
+            status = profile.get('lecturerStatus')
+            trusted = trusted_lecturer_email(profile.get('email') or user.get('email'))
+            if status in ('rejected', 'revoked'):
+                return error_response('Your lecturer account is not approved', 403)
+            if trusted and profile.get('lecturerApproved') is not True:
+                try:
+                    db.collection('users').document(user['uid']).update({
+                        'lecturerApproved': True,
+                        'lecturerStatus': 'approved',
+                        'lecturerReviewNote': 'Approved automatically from institutional email domain',
+                    })
+                    profile['lecturerApproved'] = True
+                    profile['lecturerStatus'] = 'approved'
+                except Exception:
+                    return error_response('Could not verify lecturer approval', 503)
             if profile.get('lecturerApproved') is False:
                 return error_response('Your lecturer account is waiting for approval', 403)
 

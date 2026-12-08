@@ -31,6 +31,7 @@ from firebase_admin import auth as fb_auth
 
 from backend.services.firebase import init_firebase, get_firestore
 from backend.utils.ratelimit import _allow
+from backend.utils.lecturer_policy import trusted_lecturer_email
 
 livekit_bp = Blueprint('livekit', __name__, url_prefix='/api/livekit')
 
@@ -110,6 +111,21 @@ def create_token():
 
     # ── Decide what this person may do ───────────────────────
     if room.get('lecturerId') == uid:
+        status = user.get('lecturerStatus')
+        trusted = trusted_lecturer_email(user.get('email') or decoded.get('email'))
+        if status in ('rejected', 'revoked'):
+            return _err('not_approved', 'Your lecturer account is not approved.', 403)
+        if trusted and user.get('lecturerApproved') is not True:
+            try:
+                db.collection('users').document(uid).update({
+                    'lecturerApproved': True,
+                    'lecturerStatus': 'approved',
+                    'lecturerReviewNote': 'Approved automatically from institutional email domain',
+                })
+                user['lecturerApproved'] = True
+                user['lecturerStatus'] = 'approved'
+            except Exception:
+                return _err('server_error', 'Could not verify lecturer approval.', 503)
         if user.get('lecturerApproved') is False:
             return _err('not_approved', 'Your lecturer account is not approved.', 403)
         role = 'lecturer'

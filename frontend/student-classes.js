@@ -78,12 +78,38 @@ var StudentClassesPage = {
   _loadEnrolledAndUpcoming: function(uid) {
     var self = this;
 
+    // Keep the last useful screen visible while the network reconnects.
+    if (window.LectureCastOfflineUI) {
+      window.LectureCastOfflineUI.getPageCache('student-classes:' + uid).then(function(cached) {
+        if (!cached || !Array.isArray(cached.rooms)) return;
+        self._enrolledRooms = cached.rooms;
+        self._renderEnrolledClasses(cached.rooms);
+        self._renderUpcomingClasses(cached.rooms.filter(function(r) { return ScheduleUtil.hasSchedule(r); }));
+      }).catch(function() {});
+    }
+
     var unsub = db.collectionGroup('enrollments')
       .where('studentId', '==', uid)
       .where('status', '==', 'active')
       .onSnapshot(function(enrollmentSnap) {
+        var previous = self._enrollmentIds || {};
+        var current = {};
+        enrollmentSnap.docs.forEach(function(doc) { current[doc.id] = doc; });
+        var changes = enrollmentSnap.docChanges();
+        var changed = changes.filter(function(change) {
+          return change.type === 'added' || change.type === 'modified';
+        }).map(function(change) { return change.doc; });
+        var removed = changes.filter(function(change) { return change.type === 'removed'; })
+          .map(function(change) { return change.doc.id; });
+        // Some SDK/browser combinations restore a snapshot without useful
+        // change records. Fall back once, not on every metadata callback.
+        if (!self._enrollmentIds || (!changed.length && !removed.length && Object.keys(previous).length !== enrollmentSnap.docs.length)) {
+          changed = enrollmentSnap.docs;
+        }
+        self._enrollmentIds = current;
 
-        var roomPromises = enrollmentSnap.docs.map(function(doc) {
+        var known = self._enrolledRooms || [];
+        var roomPromises = changed.map(function(doc) {
           var roomRef = doc.ref.parent.parent;
           return roomRef.get().then(function(roomSnap) {
             if (!roomSnap.exists) return null;
@@ -94,13 +120,25 @@ var StudentClassesPage = {
         });
 
         Promise.all(roomPromises).then(function(rooms) {
-          var valid = rooms.filter(function(r) { return r; });
+          var byId = {};
+          known.forEach(function(r) { if (r && r.id) byId[r.id] = r; });
+          rooms.filter(function(r) { return r; }).forEach(function(r) { byId[r.id] = r; });
+          removed.forEach(function(enrollmentId) {
+            var doc = previous[enrollmentId];
+            if (doc && doc.ref && doc.ref.parent && doc.ref.parent.parent) delete byId[doc.ref.parent.parent.id];
+          });
+          var valid = Object.keys(byId).map(function(id) { return byId[id]; });
+          self._enrolledRooms = valid;
           self._renderEnrolledClasses(valid);
           self._renderUpcomingClasses(valid.filter(function(r) { return ScheduleUtil.hasSchedule(r); }));
+          if (window.LectureCastOfflineUI) window.LectureCastOfflineUI.cachePage('student-classes:' + uid, { rooms: valid }).catch(function() {});
         });
       }, function(err) {
-        self._showError('myClassesList', err);
-        self._showError('upcomingClassesList', err);
+        // Do not replace usable cached content with a reconnect error.
+        if (!self._enrolledRooms || !self._enrolledRooms.length) {
+          self._showError('myClassesList', err);
+          self._showError('upcomingClassesList', err);
+        }
       });
 
     this._unsubs.push(unsub);
@@ -194,6 +232,12 @@ var StudentClassesPage = {
   _loadRecentClasses: function(uid) {
     var self = this;
 
+    if (window.LectureCastOfflineUI) {
+      window.LectureCastOfflineUI.getPageCache('student-recent-classes:' + uid).then(function(cached) {
+        if (Array.isArray(cached)) self._renderRecentClasses(cached);
+      }).catch(function() {});
+    }
+
     var thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
@@ -237,10 +281,12 @@ var StudentClassesPage = {
         });
 
         Promise.all(roomPromises).then(function(rooms) {
-          self._renderRecentClasses(rooms.filter(function(r) { return r; }));
+          var valid = rooms.filter(function(r) { return r; });
+          self._renderRecentClasses(valid);
+          if (window.LectureCastOfflineUI) window.LectureCastOfflineUI.cachePage('student-recent-classes:' + uid, valid).catch(function() {});
         });
       }, function(err) {
-        self._showError('recentClassesList', err);
+        if (!self._recentClassesLoaded) self._showError('recentClassesList', err);
       });
 
     this._unsubs.push(unsub);
@@ -255,6 +301,7 @@ var StudentClassesPage = {
       return;
     }
 
+    this._recentClassesLoaded = true;
     container.innerHTML = rooms.slice(0, 5).map(function(room) {
       return '' +
         '<div class="class-card">' +

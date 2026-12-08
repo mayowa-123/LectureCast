@@ -575,6 +575,13 @@ var AccountGate = {
   _blocked: function(p) {
     if (!p || this._openPages.indexOf(this._page()) !== -1) return null;
     if (p.suspended === true) return 'suspended';
+    var email = String(p.email || '').trim().toLowerCase();
+    var domain = email.indexOf('@') !== -1 ? email.split('@').pop() : '';
+    var trustedInstitutionalEmail = domain.endsWith('.edu.ng');
+    // Institutional accounts are auto-approved. An explicit rejection or
+    // revocation by an administrator still overrides the domain rule.
+    if (p.role === 'lecturer' && trustedInstitutionalEmail &&
+        p.lecturerStatus !== 'rejected' && p.lecturerStatus !== 'revoked') return null;
     if (p.role === 'lecturer' && p.lecturerApproved === false &&
         this._lecturerPages.indexOf(this._page()) !== -1) {
       return (p.lecturerStatus === 'rejected' || p.lecturerStatus === 'revoked') ? p.lecturerStatus : 'pending';

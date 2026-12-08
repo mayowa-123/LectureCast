@@ -448,10 +448,18 @@ var SignupModule = {
         }
       };
 
-      // A NEW lecturer account starts as "waiting for approval". (An existing profile is never
-      // touched here, so an already-approved lecturer is not reset.)
+      // Institutional university addresses are trusted for initial lecturer access.
+      // Public domains such as gmail.com remain pending manual review. Existing
+      // Google profiles are never reset here.
       if (this.data.role === 'lecturer' && !(this.googleUser && this._existingProfile)) {
-        profile.lecturerApproved = false;
+        var lecturerEmail = String(email || '').trim().toLowerCase();
+        var lecturerDomain = lecturerEmail.split('@').pop();
+        var trustedInstitutionalEmail = lecturerDomain && lecturerDomain.endsWith('.edu.ng');
+        profile.lecturerApproved = !!trustedInstitutionalEmail;
+        profile.lecturerStatus = trustedInstitutionalEmail ? 'approved' : 'pending';
+        if (trustedInstitutionalEmail) {
+          profile.lecturerReviewNote = 'Approved automatically from institutional email domain';
+        }
       }
 
       // Keep an existing Google profile's settings and join date

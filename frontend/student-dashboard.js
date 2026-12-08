@@ -49,6 +49,24 @@ var StudentDashboard = {
     this._bindCodeInput();
     this._bindCodeDialog();
 
+    // Paint the last known state immediately. Firestore listeners then merge
+    // server changes without making reconnect feel like a cold start.
+    var cacheUid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    if (window.LectureCastOfflineUI && cacheUid) {
+      window.LectureCastOfflineUI.getPageCache('student-dashboard:enrolled:' + cacheUid).then(function(cached) {
+        if (!cached || !Array.isArray(cached.rooms)) return;
+        self._enrolledClasses = cached.rooms;
+        self._updateClassesToday();
+      }).catch(function() {});
+      window.LectureCastOfflineUI.getPageCache('student-dashboard:live:' + cacheUid).then(function(cached) {
+        if (!cached || !Array.isArray(cached.rooms)) return;
+        self._liveRooms = cached.rooms;
+        self._renderRooms(cached.rooms);
+        var liveEl = document.getElementById('heroLiveNow');
+        if (liveEl) liveEl.textContent = cached.rooms.length;
+      }).catch(function() {});
+    }
+
     // Background refresh
     auth.onAuthStateChanged(function(user) {
       var uid = user ? user.uid : (_currentUser ? _currentUser.uid : null);
@@ -142,7 +160,21 @@ var StudentDashboard = {
       .where('status', '==', 'active')
       .onSnapshot(function(enrollmentSnap) {
         var self = StudentDashboard;
-        var roomPromises = enrollmentSnap.docs.map(function(doc) {
+        var previous = self._enrollmentIds || {};
+        var current = {};
+        enrollmentSnap.docs.forEach(function(doc) { current[doc.id] = doc; });
+        var changes = enrollmentSnap.docChanges();
+        var changed = changes.filter(function(change) {
+          return change.type === 'added' || change.type === 'modified';
+        }).map(function(change) { return change.doc; });
+        var removed = changes.filter(function(change) { return change.type === 'removed'; })
+          .map(function(change) { return change.doc.id; });
+        if (!self._enrollmentIds || (!changed.length && !removed.length && Object.keys(previous).length !== enrollmentSnap.docs.length)) {
+          changed = enrollmentSnap.docs;
+        }
+        self._enrollmentIds = current;
+        var known = self._enrolledClasses || [];
+        var roomPromises = changed.map(function(doc) {
           var roomRef = doc.ref.parent.parent;
           return roomRef.get().then(function(roomSnap) {
             if (roomSnap.exists) {
@@ -155,10 +187,18 @@ var StudentDashboard = {
         });
 
         Promise.all(roomPromises).then(function(rooms) {
-          var enrollments = rooms.filter(r => r);
+          var byId = {};
+          known.forEach(function(r) { if (r && r.id) byId[r.id] = r; });
+          rooms.filter(function(r) { return r; }).forEach(function(r) { byId[r.id] = r; });
+          removed.forEach(function(enrollmentId) {
+            var doc = previous[enrollmentId];
+            if (doc && doc.ref && doc.ref.parent && doc.ref.parent.parent) delete byId[doc.ref.parent.parent.id];
+          });
+          var enrollments = Object.keys(byId).map(function(id) { return byId[id]; });
           console.log('[Dashboard] Found', enrollments.length, 'enrolled classes');
           self._enrolledClasses = enrollments;
           self._updateClassesToday();
+          if (window.LectureCastOfflineUI) window.LectureCastOfflineUI.cachePage('student-dashboard:enrolled:' + uid, { rooms: enrollments }).catch(function() {});
           self._loadLiveRooms();
         }, function(err) {
           console.error('[Dashboard] Error loading enrollments:', err);
@@ -212,11 +252,19 @@ var StudentDashboard = {
       .where('department', '==', scope.department);
 
     this._unsubRooms = q.onSnapshot(function(snap) {
-      var rooms = snap.docs.map(function(doc) {
-        var data = doc.data();
-        data.id = doc.id;
-        return data;
-      }).sort(function(a, b) {
+      var byId = {};
+      (self._liveRooms || []).forEach(function(room) { if (room && room.id) byId[room.id] = room; });
+      var changes = snap.docChanges();
+      if (!self._roomsSnapshotSeen) {
+        byId = {};
+        snap.docs.forEach(function(doc) { byId[doc.id] = Object.assign({ id: doc.id }, doc.data()); });
+      }
+      changes.forEach(function(change) {
+        if (change.type === 'removed') delete byId[change.doc.id];
+        else byId[change.doc.id] = Object.assign({ id: change.doc.id }, change.doc.data());
+      });
+      self._roomsSnapshotSeen = true;
+      var rooms = Object.keys(byId).map(function(id) { return byId[id]; }).sort(function(a, b) {
         var tA = (a.startedAt && a.startedAt.toMillis) ? a.startedAt.toMillis() : 0;
         var tB = (b.startedAt && b.startedAt.toMillis) ? b.startedAt.toMillis() : 0;
         return tB - tA;
@@ -228,6 +276,7 @@ var StudentDashboard = {
       
       var liveEl = document.getElementById('heroLiveNow');
       if (liveEl) liveEl.textContent = rooms.length;
+      if (window.LectureCastOfflineUI) window.LectureCastOfflineUI.cachePage('student-dashboard:live:' + ((auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid)), { rooms: rooms }).catch(function() {});
     }, function(err) {
       console.warn('[Dashboard] Error loading rooms:', err);
     });

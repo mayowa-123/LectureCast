@@ -27,6 +27,7 @@ from backend.utils.helpers import success_response, error_response, safe_error
 from backend.utils.ratelimit import _allow
 from backend.api.rooms import _end_stale_room
 from backend.services.notifications import create_notification, notify_many
+from backend.utils.lecturer_policy import trusted_lecturer_email
 
 logger = logging.getLogger('lecturecast')
 admin_bp = Blueprint('admin', __name__)
@@ -102,6 +103,10 @@ def _lecturer_status(d):
     if d.get('role') != 'lecturer':
         return None
     status = d.get('lecturerStatus')
+    if status in ('rejected', 'revoked'):
+        return status
+    if trusted_lecturer_email(d.get('email')):
+        return 'approved'
     if status in LECTURER_STATUSES:
         return status
     approved = d.get('lecturerApproved')
