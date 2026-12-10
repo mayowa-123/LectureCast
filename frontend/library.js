@@ -132,8 +132,14 @@
 
   function bind() {
     audio = document.getElementById('libraryAudio');
-    document.getElementById('recordingsTab').addEventListener('click', function () { showTab('recordings'); });
-    document.getElementById('pdfsTab').addEventListener('click', function () { showTab('pdfs'); });
+    var recordingsTab = document.getElementById('recordingsTab');
+    var pdfsTab = document.getElementById('pdfsTab');
+    recordingsTab.addEventListener('click', function () { showTab('recordings'); });
+    pdfsTab.addEventListener('click', function () { showTab('pdfs'); });
+    if (window.bindSwipeTabStrip) {
+      var librarySurface = document.querySelector('.page-content');
+      bindSwipeTabStrip(recordingsTab.parentElement, [recordingsTab, pdfsTab], function (tab) { tab.click(); }, librarySurface);
+    }
     document.getElementById('closePlayerBtn').addEventListener('click', closePlayer);
     document.getElementById('playerPlay').addEventListener('click', function () {
       if (audio.paused) audio.play(); else audio.pause();

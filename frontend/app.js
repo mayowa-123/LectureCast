@@ -279,17 +279,18 @@ function getGreeting() {
 }
 
 // ── Tab switching ─────────────────────────────────────────────
-function bindSwipeTabStrip(strip, items, activate) {
-  if (!strip || !items || items.length < 2 || strip._lcSwipeBound) return;
-  strip._lcSwipeBound = true;
+function bindSwipeTabStrip(strip, items, activate, surface) {
+  surface = surface || strip;
+  if (!strip || !items || items.length < 2 || surface._lcSwipeBound) return;
+  surface._lcSwipeBound = true;
   var startX = 0, startY = 0, tracking = false;
-  strip.addEventListener('touchstart', function(e) {
+  surface.addEventListener('touchstart', function(e) {
     if (!e.touches || e.touches.length !== 1) return;
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
     tracking = true;
   }, { passive: true });
-  strip.addEventListener('touchend', function(e) {
+  surface.addEventListener('touchend', function(e) {
     if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
     tracking = false;
     var dx = e.changedTouches[0].clientX - startX;
@@ -320,7 +321,8 @@ function initTabs(barId) {
       });
   };
   tabs.forEach(activate);
-  bindSwipeTabStrip(bar, tabs, function(tab) { tab.click(); });
+  var surface = bar.closest('.page-content') || bar.parentElement;
+  bindSwipeTabStrip(bar, tabs, function(tab) { tab.click(); }, surface);
 }
 
 // ── Sign out (called from profile.js) ────────────────────────

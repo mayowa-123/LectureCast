@@ -646,7 +646,7 @@
     });
     if (window.bindSwipeTabStrip) {
       var adminTabs = document.querySelectorAll('#tabs [data-tab]');
-      bindSwipeTabStrip($('tabs'), adminTabs, function (tab) { tab.click(); });
+      bindSwipeTabStrip($('tabs'), adminTabs, function (tab) { tab.click(); }, document.querySelector('main'));
     }
     $('refreshBtn').addEventListener('click', function () { if (state.me && state.me.isAdmin) reload(); });
     $('healthBtn').addEventListener('click', runHealth);
