@@ -48,6 +48,9 @@ var RoomsModule = {
       lecturerId:   user.uid,
       lecturerName: lecturerName,
       status:       'idle',
+      joiningOpen:  true,
+      attendanceOpen: true,
+      geofenceRadiusKm: (typeof LocationService !== 'undefined' ? LocationService.DEFAULT_RADIUS_KM : 1),
       studentCount: 0,
       createdAt:    serverTimestamp(),
       updatedAt:    serverTimestamp(),
@@ -66,6 +69,9 @@ var RoomsModule = {
       lecturerId:   user.uid,
       lecturerName: lecturerName,
       isLive:       false,
+      joiningOpen:  true,
+      attendanceOpen: true,
+      geofenceRadiusKm: (typeof LocationService !== 'undefined' ? LocationService.DEFAULT_RADIUS_KM : 1),
       studentCount: 0,
       createdAt:    rtdbTimestamp(),
     });
@@ -150,6 +156,10 @@ var RoomsModule = {
     var json = await res.json().catch(function() { return {}; });
     if (!res.ok || json.success === false) throw new Error(json.message || 'Request failed.');
     return json.data || {};
+  },
+
+  updateLiveControls: async function(roomId, controls) {
+    return this.callApi('/' + encodeURIComponent(roomId) + '/controls', 'POST', controls || {});
   },
 
   startBroadcast: async function(roomId) {

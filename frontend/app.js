@@ -279,19 +279,48 @@ function getGreeting() {
 }
 
 // ── Tab switching ─────────────────────────────────────────────
+function bindSwipeTabStrip(strip, items, activate) {
+  if (!strip || !items || items.length < 2 || strip._lcSwipeBound) return;
+  strip._lcSwipeBound = true;
+  var startX = 0, startY = 0, tracking = false;
+  strip.addEventListener('touchstart', function(e) {
+    if (!e.touches || e.touches.length !== 1) return;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    tracking = true;
+  }, { passive: true });
+  strip.addEventListener('touchend', function(e) {
+    if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+    tracking = false;
+    var dx = e.changedTouches[0].clientX - startX;
+    var dy = e.changedTouches[0].clientY - startY;
+    if (Math.abs(dx) < 55 || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
+    var current = -1;
+    Array.prototype.forEach.call(items, function(item, index) {
+      if (item.classList.contains('active') || item.classList.contains('on')) current = index;
+    });
+    if (current < 0) current = 0;
+    var next = current + (dx < 0 ? 1 : -1);
+    if (next >= 0 && next < items.length) activate(items[next], next);
+  }, { passive: true });
+}
+
 function initTabs(barId) {
   var bar = document.getElementById(barId);
   if (!bar) return;
-  bar.querySelectorAll('.tab-item').forEach(function(tab) {
-    tab.addEventListener('click', function() {
-      bar.querySelectorAll('.tab-item').forEach(function(t){ t.classList.remove('active'); });
-      tab.classList.add('active');
+  var tabs = bar.querySelectorAll('.tab-item');
+  var activate = function(tab) {
+      tab.addEventListener('click', function() {
+        bar.querySelectorAll('.tab-item').forEach(function(t){ t.classList.remove('active'); });
+        tab.classList.add('active');
       var panelId = 'panel' + tab.dataset.tab.charAt(0).toUpperCase() + tab.dataset.tab.slice(1);
       document.querySelectorAll('.tab-panel').forEach(function(p){ p.classList.remove('active'); });
-      var panel = document.getElementById(panelId);
-      if (panel) panel.classList.add('active');
-    });
-  });
+        var panel = document.getElementById(panelId);
+        if (panel) panel.classList.add('active');
+      });
+  };
+  tabs.forEach(activate);
+  bindSwipeTabStrip(bar, tabs, function(tab) { tab.click(); });
 }
 
 // ── Sign out (called from profile.js) ────────────────────────
@@ -358,6 +387,7 @@ window.$$          = $$;
 window.showEl      = showEl;
 window.hideEl      = hideEl;
 window.setLoading  = setLoading;
+window.bindSwipeTabStrip = bindSwipeTabStrip;
 window.setActiveNav= setActiveNav;
 window.getGreeting = getGreeting;
 window.initTabs    = initTabs;

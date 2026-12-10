@@ -26,6 +26,17 @@ from backend.utils.helpers import (
 rooms_bp = Blueprint('rooms', __name__)
 logger = logging.getLogger(__name__)
 
+DEFAULT_GEOFENCE_RADIUS_KM = 1.0
+MAX_GEOFENCE_RADIUS_KM = 5.0
+
+
+def _safe_radius(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return DEFAULT_GEOFENCE_RADIUS_KM
+    return max(0.1, min(MAX_GEOFENCE_RADIUS_KM, round(value, 2)))
+
 
 # ── POST /api/rooms/create ────────────────────────────────
 @rooms_bp.route('/create', methods=['POST'])
@@ -80,6 +91,9 @@ def create_room():
             'lecturerId':   uid,
             'lecturerName': profile.get('fullName', ''),
             'status':       'idle',
+            'joiningOpen':  True,
+            'attendanceOpen': True,
+            'geofenceRadiusKm': _safe_radius(data.get('geofenceRadiusKm')),
             'studentCount': 0,
             'createdAt':    now_timestamp(),
             'updatedAt':    now_timestamp(),
@@ -296,6 +310,49 @@ def notify_live(room_id):
         return safe_error(e, 'Could not send notifications')
 
 
+# ── POST /api/rooms/<room_id>/controls ────────────────────
+@rooms_bp.route('/<room_id>/controls', methods=['POST'])
+@require_lecturer
+def update_live_controls(room_id):
+    """Update only the lecturer's live access and attendance controls."""
+    try:
+        uid = request.current_user['uid']
+        data = request.get_json(silent=True) or {}
+        db = get_firestore()
+        rtdb = get_realtime_db()
+        ref = db.collection('rooms').document(room_id)
+        snap = ref.get()
+        if not snap.exists:
+            return error_response('Room not found', 404)
+        room = snap.to_dict() or {}
+        if room.get('lecturerId') != uid:
+            return error_response('You can only change controls for your own class', 403)
+        if room.get('status') == 'ended':
+            return error_response('This class has ended', 400)
+
+        updates = {}
+        if 'joiningOpen' in data:
+            updates['joiningOpen'] = bool(data['joiningOpen'])
+            if not data['joiningOpen']:
+                updates['joiningClosedAt'] = now_timestamp()
+        if 'attendanceOpen' in data:
+            updates['attendanceOpen'] = bool(data['attendanceOpen'])
+            if not data['attendanceOpen']:
+                updates['attendanceClosedAt'] = now_timestamp()
+        if 'geofenceRadiusKm' in data:
+            if room.get('status') == 'live':
+                return error_response('The location range cannot be changed while the class is live', 400)
+            updates['geofenceRadiusKm'] = _safe_radius(data['geofenceRadiusKm'])
+        if not updates:
+            return error_response('No class control was provided', 400)
+        updates['updatedAt'] = now_timestamp()
+        ref.update(updates)
+        rtdb.child(f'rooms/{room_id}').update({k: v for k, v in updates.items() if k != 'updatedAt'})
+        return success_response(data=updates, message='Class controls updated')
+    except Exception as e:
+        return safe_error(e, 'Could not update class controls')
+
+
 # ── POST /api/rooms/<room_id>/start ───────────────────────
 @rooms_bp.route('/<room_id>/start', methods=['POST'])
 @require_lecturer
@@ -329,6 +386,9 @@ def start_broadcast(room_id):
         # Update Firestore
         room_ref.update({
             'status':    'live',
+            'joiningOpen': room.get('joiningOpen', True),
+            'attendanceOpen': room.get('attendanceOpen', True),
+            'geofenceRadiusKm': _safe_radius(room.get('geofenceRadiusKm')),
             'startedAt': now_timestamp(),
             'updatedAt': now_timestamp(),
         })
@@ -480,6 +540,38 @@ def delete_room(room_id):
         return safe_error(e, 'Could not delete room')
 
 
+# ── POST /api/rooms/<room_id>/attendance ──────────────────
+@rooms_bp.route('/<room_id>/attendance', methods=['POST'])
+@require_student
+def create_attendance(room_id):
+    """Create attendance only while the lecturer has attendance open."""
+    try:
+        uid = request.current_user['uid']
+        profile = request.current_profile
+        db = get_firestore()
+        snap = db.collection('rooms').document(room_id).get()
+        if not snap.exists:
+            return error_response('This class could not be found.', 404)
+        room = snap.to_dict() or {}
+        if room.get('status') != 'live':
+            return error_response('This class is not live right now.', 400)
+        if room.get('attendanceOpen', True) is not True:
+            return error_response('attendance_closed', 403)
+        data = request.get_json(silent=True) or {}
+        ref = db.collection('attendance').add({
+            'studentId': uid, 'studentName': profile.get('fullName', ''),
+            'matricNumber': profile.get('studentId', ''), 'roomId': room_id,
+            'courseCode': room.get('courseCode', ''), 'courseTitle': room.get('courseTitle', ''),
+            'university': room.get('university', ''), 'faculty': room.get('faculty', ''),
+            'department': room.get('department', ''), 'lecturerId': room.get('lecturerId', ''),
+            'joinedAt': now_timestamp(), 'leftAt': None, 'durationSeconds': 0,
+            'locationVerified': bool(data.get('locationVerified')), 'distanceKm': data.get('distanceKm')
+        })
+        return success_response(data={'attendanceId': ref[1].id}, message='Attendance recorded')
+    except Exception as e:
+        return safe_error(e, 'Could not record attendance')
+
+
 # ── POST /api/rooms/<room_id>/join ────────────────────────
 @rooms_bp.route('/<room_id>/join', methods=['POST'])
 @require_student
@@ -505,6 +597,10 @@ def join_room(room_id):
             return error_response(
                 'This room is not live right now', 400
             )
+        if room.get('joiningOpen', True) is not True:
+            return error_response('joining_closed', 403)
+        if room.get('attendanceOpen', True) is not True:
+            return error_response('attendance_closed', 403)
 
         # Record attendance
         attendance_ref = db.collection('attendance').add({

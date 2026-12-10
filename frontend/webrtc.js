@@ -285,6 +285,10 @@ const MeshListener = {
     this.remoteAudio = new Audio();
     this.remoteAudio.autoplay = true;
     this.remoteAudio.playsInline = true;
+    // Mesh mode follows the same rule as LiveKit: joining is silent until
+    // the student explicitly turns the speaker on.
+    this.remoteAudio.muted = true;
+    this.remoteAudio.volume = 0.7;
     this.remoteAudio.style.display = 'none';
     this.remoteAudio.style.pointerEvents = 'none';
     document.body.appendChild(this.remoteAudio);
@@ -327,7 +331,8 @@ const MeshListener = {
       }
 
       this.remoteAudio.srcObject = stream;
-      this.remoteAudio.volume = 1.0;
+      this.remoteAudio.muted = true;
+      this.remoteAudio.volume = 0.7;
 
       // ✅ FIX: Create audio context for recording
       try {

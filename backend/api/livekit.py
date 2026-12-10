@@ -15,7 +15,7 @@
 #   LIVEKIT_API_SECRET
 #   FIREBASE_CREDENTIALS   (service account JSON, already used by the backend)
 # Optional:
-#   GEOFENCE_KM         default 1.0 (keep equal to LocationService.GEOFENCE_KM)
+#   GEOFENCE_KM         fallback default 1.0 for older rooms without a saved radius
 #   GEOFENCE_REQUIRED   default off. Set to "true" in Vercel once class locations save reliably:
 #                       a class with no saved location then refuses students instead of letting
 #                       anyone join from anywhere.
@@ -138,6 +138,9 @@ def create_token():
                         'Only students can join this class. This account is set as "%s".' % account_role[:20], 403)
         if room.get('status') != 'live':
             return _err('not_live', 'This class is not live right now.', 403)
+        if room.get('joiningOpen', True) is not True:
+            return _err('joining_closed',
+                        'This class is already in progress and is no longer accepting new students. Please contact the lecturer if you should be admitted.', 403)
 
         role = 'student'
         can_publish = False
@@ -149,13 +152,14 @@ def create_token():
             if not (_is_number(lat) and _is_number(lng)):
                 return _err('location_required', 'Location is required to join this class.', 403)
             try:
-                limit_km = float(os.environ.get('GEOFENCE_KM', '1.0'))
-            except ValueError:
+                limit_km = float(room.get('geofenceRadiusKm', os.environ.get('GEOFENCE_KM', '1.0')))
+            except (TypeError, ValueError):
                 limit_km = 1.0
+            limit_km = max(0.1, min(5.0, limit_km))
             distance = _haversine_km(lat, lng, room_lat, room_lng)
             if distance > limit_km:
                 return _err('too_far',
-                            'You are too far from class (%.1f km away).' % distance, 403)
+                            'You are outside the location range set for this class. Move closer to the classroom or contact the lecturer.', 403)
         elif os.environ.get('GEOFENCE_REQUIRED', '').strip().lower() == 'true':
             return _err('location_not_set',
                         'The lecturer has not set the class location yet. Please ask them to restart the class.', 403)
@@ -178,4 +182,6 @@ def create_token():
     }
     token = jwt.encode(claims, api_secret, algorithm='HS256')
 
-    return jsonify({'token': token, 'url': livekit_url, 'role': role, 'identity': uid})
+    return jsonify({'token': token, 'url': livekit_url, 'role': role, 'identity': uid,
+                    'attendanceOpen': room.get('attendanceOpen', True),
+                    'geofenceRadiusKm': room.get('geofenceRadiusKm', 1.0)})

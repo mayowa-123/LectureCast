@@ -325,7 +325,7 @@ var StudentDashboard = {
           </div>
           <div class="available-room-actions">
             <span class="room-code">${r.code || ''}</span>
-            <button class="btn btn-primary btn-sm" onclick="StudentDashboard.askForCode('${r.id}', '${r.courseCode}', '${r.code}', ${typeof r.roomLat === 'number' ? r.roomLat : 'null'}, ${typeof r.roomLng === 'number' ? r.roomLng : 'null'})">
+            <button class="btn btn-primary btn-sm" onclick="StudentDashboard.askForCode('${r.id}', '${r.courseCode}', '${r.code}', ${typeof r.roomLat === 'number' ? r.roomLat : 'null'}, ${typeof r.roomLng === 'number' ? r.roomLng : 'null'}, ${Number(r.geofenceRadiusKm || 1)})">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
               </svg>
@@ -389,7 +389,7 @@ var StudentDashboard = {
       StudentDashboard.askForCode(
         snap.id, d.courseCode, d.code,
         typeof d.roomLat === 'number' ? d.roomLat : null,
-        typeof d.roomLng === 'number' ? d.roomLng : null
+        typeof d.roomLng === 'number' ? d.roomLng : null, Number(d.geofenceRadiusKm || 1)
       );
     } catch(e) {
       console.error('[Join] could not open class:', e);
@@ -463,7 +463,7 @@ var StudentDashboard = {
         var rd = room.data();
         self.askForCode(room.id, rd.courseCode, code,
           typeof rd.roomLat === 'number' ? rd.roomLat : null,
-          typeof rd.roomLng === 'number' ? rd.roomLng : null);
+          typeof rd.roomLng === 'number' ? rd.roomLng : null, Number(rd.geofenceRadiusKm || 1));
       } else {
         Toast.error('Room not found');
       }
@@ -483,7 +483,7 @@ var StudentDashboard = {
   /**
    * Ask for code verification + location check
    */
-  askForCode: function(roomId, courseCode, expectedCode, lat, lng) {
+  askForCode: function(roomId, courseCode, expectedCode, lat, lng, radiusKm) {
     var self = this;
     console.log('[JOIN] Starting join for room:', roomId, 'code:', expectedCode);
     
@@ -555,8 +555,9 @@ var StudentDashboard = {
         );
         console.log('[JOIN] Distance:', distance.toFixed(2), 'km; accuracy:', position.accuracy, 'm');
 
-        if (distance > LocationService.GEOFENCE_KM) {
-          statusEl.innerHTML = `❌ Too far from class (${distance.toFixed(1)}km away)`;
+        var allowedRadius = LocationService.normalizeRadius(radiusKm || LocationService.DEFAULT_RADIUS_KM);
+        if (distance > allowedRadius) {
+          statusEl.innerHTML = '❌ You are outside the location range set for this class. Move closer to the classroom or contact the lecturer.';
           return;
         }
 

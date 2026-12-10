@@ -52,7 +52,7 @@
     wrap.innerHTML =
       '<div id="lcHostBar">' +
         '<span class="lc-dot"></span>' +
-        '<div class="lc-info"><strong id="lcHostTitle">Live class</strong><small>Class audio is playing</small></div>' +
+      '<div class="lc-info"><strong id="lcHostTitle">Live class</strong><small id="lcHostAudioState">Class joined · audio off</small></div>' +
         '<button id="lcHostReturn" type="button">Class</button>' +
         '<button id="lcHostLeave" type="button">Leave</button>' +
       '</div>' +
@@ -132,6 +132,11 @@
     window.addEventListener('pageshow', resumeAudio);
     try { history.pushState({ lcGuard: true }, ''); } catch (e) {}
     window.addEventListener('popstate', onPop);
+  };
+
+  Host.setListeningState = function (on) {
+    var el = document.getElementById('lcHostAudioState');
+    if (el) el.textContent = on ? 'Class audio is playing' : 'Class joined · audio off';
   };
 
   Host.stop = function () {

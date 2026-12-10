@@ -106,13 +106,19 @@ var ListeningScreen = {
     console.log('[Listening] Is lecturer:', this._isLecturer);
     this._paintHeader();
 
+    if (!this._isLecturer && this.roomData.joiningOpen === false) {
+      Toast.error('This class is already in progress and is no longer accepting new students. Please contact the lecturer if you should be admitted.');
+      setTimeout(function() { window.location.href = 'student-dashboard.html'; }, 2500);
+      return;
+    }
+
     // Geofence is enforced HERE so every way into a class (room code, class list, direct link) is covered.
     this._geo = { verified: false, distanceKm: null };
     var hasClassLocation = typeof this.roomData.roomLat === 'number' && typeof this.roomData.roomLng === 'number';
     if (!this._isLecturer && hasClassLocation) {
       Toast.info('Checking your location...');
       var prox = await withTimeout(
-        LocationService.checkProximity(this.roomData.roomLat, this.roomData.roomLng, LocationService.GEOFENCE_KM),
+        LocationService.checkProximity(this.roomData.roomLat, this.roomData.roomLng, this.roomData.geofenceRadiusKm || LocationService.DEFAULT_RADIUS_KM),
         45000, 'Location check'
       ).catch(function(e) {
         report(e);
@@ -196,6 +202,18 @@ var ListeningScreen = {
     var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
     if (!uid) { Toast.error('Please sign in first.'); reset(); return; }
 
+    // Refresh the control state immediately before joining. This also protects the
+    // fallback WebRTC path, which does not request a LiveKit token.
+    try {
+      var freshRoom = await withTimeout(db.collection(Collections.ROOMS).doc(self.roomId).get(), 8000, 'Class control check');
+      if (freshRoom.exists) self.roomData = Object.assign({}, self.roomData, freshRoom.data());
+      if (self.roomData.joiningOpen === false) {
+        Toast.error('This class is already in progress and is no longer accepting new students. Please contact the lecturer if you should be admitted.');
+        reset();
+        return;
+      }
+    } catch (controlError) { console.warn('[Listening] Could not refresh class controls:', controlError); }
+
     // ✅ FIX: Pre-create audio element on user interaction (unlocks autoplay)
     console.log('[Listening] User clicked Start Listening - initializing audio');
     if (window.Listener && window.Listener.initAudioElement) {
@@ -224,6 +242,8 @@ var ListeningScreen = {
       track('listen: joining');
       await withTimeout(Listener.join(self.roomId, uid), 20000, 'Audio connection');
       track('listen: joined');
+      // Joining confirms presence and connection, but must not start audible playback.
+      Listener.setListenLive(false);
       self._isListening = true;
       self._connecting = false;
       // Connected for real: now (and only now) the student counts as present.
@@ -248,7 +268,14 @@ var ListeningScreen = {
           roomId: self.roomId || '', at: Date.now()
         }));
       } catch (e) {}
-      Toast.error(userFriendlyError(err, 'We could not connect you to the class. Please check your connection and try again.'));
+      var joinMessage = err && err.code === 'joining_closed'
+        ? 'This class is already in progress and is no longer accepting new students. Please contact the lecturer if you should be admitted.'
+        : (err && err.code === 'location_required'
+          ? 'Location could not be confirmed. Enable location access and retry.'
+          : (err && err.code === 'too_far'
+            ? 'You are outside the location range set for this class. Move closer to the classroom or contact the lecturer.'
+            : userFriendlyError(err, 'We could not connect you to the class. Please check your connection and try again.')));
+      Toast.error(joinMessage);
     }
   },
 
@@ -309,6 +336,7 @@ var ListeningScreen = {
       liveBtn.setAttribute('aria-label', on ? 'Sound on. Tap to go silent' : 'Sound off. Tap to hear the lecturer');
       liveBtn.querySelector('.spk-on').style.display = on ? '' : 'none';
       liveBtn.querySelector('.spk-off').style.display = on ? 'none' : '';
+      if (window.LectureCastHost && LectureCastHost.setListeningState) LectureCastHost.setListeningState(on);
       if (on) Toast.success('Sound on. You can hear the lecturer.'); else Toast.info('Silent. Tap the speaker to hear the lecturer again.');
     });
 
@@ -393,31 +421,15 @@ var ListeningScreen = {
       var geo = this._geo || { verified: false, distanceKm: null };
       this._joinedAtMs = Date.now();
 
-      var docRef = await db.collection(Collections.ATTENDANCE).add({
-        studentId:        uid,
-        roomId:           this.roomId,
-        lecturerId:       r.lecturerId || '',   // lets the lecturer read this record under the security rules
-        joinedAt:         serverTimestamp(),
-        leftAt:           null,
-        // Copied from the room so history stays readable even if the room changes later
-        courseCode:       r.courseCode   || '',
-        courseTitle:      r.courseTitle  || '',
-        lecturerName:     r.lecturerName || '',
-        university:       r.university   || '',
-        faculty:          r.faculty      || '',
-        department:       r.department   || '',
-        // Proof of presence
+      var result = await RoomsModule.callApi('/' + encodeURIComponent(this.roomId) + '/attendance', 'POST', {
         locationVerified: !!geo.verified,
-        distanceKm:       (typeof geo.distanceKm === 'number') ? Math.round(geo.distanceKm * 1000) / 1000 : null,
-        // Who attended (copied now so lecturers' lists stay correct)
-        studentName:      me.fullName  || '',
-        matricNumber:     me.studentId || '',
+        distanceKm: (typeof geo.distanceKm === 'number') ? Math.round(geo.distanceKm * 1000) / 1000 : null
       });
-
-      this._attendanceId = docRef.id;
+      this._attendanceId = result.attendanceId;
       console.log('[Attendance] Recorded:', this._attendanceId);
     } catch(e) {
-      console.warn('[Attendance] Recording failed:', e);
+      if (e && e.message === 'attendance_closed') Toast.info('Attendance for this class has ended. You may continue listening to the lecture.');
+      else console.warn('[Attendance] Recording failed:', e);
     }
   },
 

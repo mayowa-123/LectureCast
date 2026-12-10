@@ -62,7 +62,38 @@ var BroadcastScreen = {
 
     var loaded = await this._loadRoom();
     if (!loaded) return;
-    await this._goLive();
+    if (this.roomData && this.roomData.status === 'live') this._goLive();
+    else this._showPreLiveSetup();
+  },
+
+  _showPreLiveSetup: function() {
+    var self = this;
+    var modal = document.getElementById('preLiveSetupModal');
+    var select = document.getElementById('preLiveRadius');
+    var start = document.getElementById('startClassSetupBtn');
+    if (!modal || !select || !start) { this._goLive(); return; }
+    var options = LocationService.RADIUS_OPTIONS || [];
+    select.innerHTML = options.map(function(o) { return '<option value="' + o.value + '">' + o.label + ' — ' + o.help + '</option>'; }).join('') + '<option value="custom">Custom</option>';
+    select.value = String(this.roomData.geofenceRadiusKm || 1);
+    if (!select.value || select.value === '1') select.value = '1';
+    var customWrap = document.getElementById('customRadiusWrap');
+    select.onchange = function() { if (customWrap) customWrap.style.display = select.value === 'custom' ? '' : 'none'; };
+    start.onclick = async function() {
+      var radius = select.value === 'custom' ? Number(document.getElementById('customRadiusKm').value) : Number(select.value);
+      radius = LocationService.normalizeRadius(radius);
+      if (!isFinite(radius) || radius < 0.1 || radius > 5) { Toast.error('Choose a location range between 100 metres and 5 kilometres.'); return; }
+      start.disabled = true; start.textContent = 'Saving settings...';
+      try {
+        await RoomsModule.updateLiveControls(self.roomId, { geofenceRadiusKm: radius });
+        self.roomData.geofenceRadiusKm = radius;
+        Modal.close('preLiveSetupModal');
+        await self._goLive();
+      } catch (e) {
+        Toast.error(userFriendlyError(e, 'We could not save the class settings. Please try again.'));
+        start.disabled = false; start.textContent = 'Capture location and start class';
+      }
+    };
+    Modal.open('preLiveSetupModal');
   },
 
   /**
@@ -97,6 +128,7 @@ var BroadcastScreen = {
       this._listenStudents();
       this._listenQuestions();
       this._bindUI();
+      this._bindClassControls();
       initTabs('broadcastTabs');
       this._startRoster();
     }
@@ -231,6 +263,38 @@ var BroadcastScreen = {
       Toast.error(userFriendlyError(e, 'This class is not available right now. Please try again when you are connected.'), 3500);
       return false;
     }
+  },
+
+  _renderClassControls: function() {
+    var r = this.roomData || {};
+    var panel = document.getElementById('classControls');
+    if (panel) panel.style.display = r.status === 'live' ? '' : 'none';
+    var join = document.getElementById('toggleJoiningBtn');
+    var att = document.getElementById('toggleAttendanceBtn');
+    if (join) { join.textContent = r.joiningOpen === false ? 'Allow new students' : 'Stop accepting students'; join.className = 'btn ' + (r.joiningOpen === false ? 'btn-primary' : 'btn-secondary'); }
+    if (att) { att.textContent = r.attendanceOpen === false ? 'Open attendance' : 'Close attendance'; att.className = 'btn ' + (r.attendanceOpen === false ? 'btn-primary' : 'btn-secondary'); }
+    var loc = document.getElementById('classLocationSummary');
+    if (loc && window.LocationService) loc.textContent = 'Location range: ' + LocationService.radiusLabel(r.geofenceRadiusKm || 1) + (typeof r.roomLocationAccuracy === 'number' ? ' · Location captured' : '');
+  },
+
+  _bindClassControls: function() {
+    var self = this;
+    this._renderClassControls();
+    this._controlUnsub = db.collection(Collections.ROOMS).doc(this.roomId).onSnapshot(function(snap) {
+      if (snap.exists) { self.roomData = Object.assign({}, self.roomData, snap.data()); self._renderClassControls(); }
+    });
+    var join = document.getElementById('toggleJoiningBtn');
+    var att = document.getElementById('toggleAttendanceBtn');
+    if (join) join.onclick = function() { self._saveClassControl({ joiningOpen: self.roomData.joiningOpen === false }); };
+    if (att) att.onclick = function() { self._saveClassControl({ attendanceOpen: self.roomData.attendanceOpen === false }); };
+  },
+
+  _saveClassControl: async function(changes) {
+    try {
+      await RoomsModule.updateLiveControls(this.roomId, changes);
+      if (changes.hasOwnProperty('joiningOpen')) Toast.success(changes.joiningOpen ? 'New students can join this class.' : 'New student access is closed. Students already connected remain in class.');
+      if (changes.hasOwnProperty('attendanceOpen')) Toast.success(changes.attendanceOpen ? 'Attendance is open.' : 'Attendance is closed. Students can continue listening.');
+    } catch (e) { Toast.error(userFriendlyError(e, 'We could not update this class control.')); }
   },
 
   _startBroadcast: async function() {
@@ -925,6 +989,7 @@ var BroadcastScreen = {
   destroy: function() {
     this._stopGuard();
     this._stopRoster();
+    if (this._controlUnsub) { try { this._controlUnsub(); } catch (e) {} this._controlUnsub = null; }
     this._listeners.forEach(function(l) { l.ref.off(l.event); });
     this._listeners = [];
   },

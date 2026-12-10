@@ -118,6 +118,16 @@
     </div>
   </div>
 
+  <section id="classControls" class="info-card" style="margin:12px 16px; display:none;">
+    <div style="font-weight:700; margin-bottom:4px">Class controls</div>
+    <div id="classLocationSummary" class="text-muted" style="font-size:.8rem; margin-bottom:12px"></div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px">
+      <button class="btn btn-secondary" id="toggleJoiningBtn" type="button">Accepting students</button>
+      <button class="btn btn-secondary" id="toggleAttendanceBtn" type="button">Attendance open</button>
+    </div>
+    <p class="text-muted" style="font-size:.75rem; margin:10px 0 0">Closing student access keeps everyone already connected in the lecture. Closing attendance only stops new attendance records.</p>
+  </section>
+
   <!-- ── Page Content ─────────────────────────────────────── -->
   <main class="page-content" style="padding-bottom: calc(140px + env(safe-area-inset-bottom))">
 
@@ -246,6 +256,24 @@
 
   </div>
 
+</div>
+
+<div class="modal-overlay hidden" id="preLiveSetupModal">
+  <div class="modal-sheet" style="max-height:90vh; overflow-y:auto">
+    <div class="modal-handle"></div>
+    <h3 class="modal-title">Set up this class</h3>
+    <p style="color:var(--text-muted); font-size:.9rem; line-height:1.45">Your current location will be saved when you start. Students must be within the range you choose.</p>
+    <div class="form-group">
+      <label class="form-label" for="preLiveRadius">Location range</label>
+      <select class="form-select" id="preLiveRadius"></select>
+      <span class="form-hint">100m is for a room, 250m for a building, 1km is recommended for most campus classes, and 3km covers a wide campus.</span>
+    </div>
+    <div class="form-group" id="customRadiusWrap" style="display:none">
+      <label class="form-label" for="customRadiusKm">Custom range (up to 5 kilometres)</label>
+      <input class="form-input" id="customRadiusKm" type="number" min="0.1" max="5" step="0.1" value="1">
+    </div>
+    <button class="btn btn-primary btn-full" id="startClassSetupBtn" type="button">Capture location and start class</button>
+  </div>
 </div>
 
 <!-- ── AI Output Modal ────────────────────────────────────── -->

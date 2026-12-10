@@ -644,6 +644,10 @@
     $('tabs').addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-tab]'); if (b) showTab(b.getAttribute('data-tab'));
     });
+    if (window.bindSwipeTabStrip) {
+      var adminTabs = document.querySelectorAll('#tabs [data-tab]');
+      bindSwipeTabStrip($('tabs'), adminTabs, function (tab) { tab.click(); });
+    }
     $('refreshBtn').addEventListener('click', function () { if (state.me && state.me.isAdmin) reload(); });
     $('healthBtn').addEventListener('click', runHealth);
     $('legacyBtn').addEventListener('click', approveExisting);

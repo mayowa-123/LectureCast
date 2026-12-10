@@ -255,7 +255,11 @@
       this.remoteAudio = new Audio();
       this.remoteAudio.autoplay = true;
       this.remoteAudio.playsInline = true;
-      this.remoteAudio.muted = !this.listenLive;   // silent unless the student chose to listen
+      // Joining a class connects the student but never starts audible playback.
+      // The speaker button is the explicit action that enables listening.
+      this.listenLive = false;
+      this.remoteAudio.muted = true;
+      this.remoteAudio.volume = 0.7;
       this.remoteAudio.style.display = 'none';
       this.remoteAudio.style.pointerEvents = 'none';
       document.body.appendChild(this.remoteAudio);
@@ -263,6 +267,7 @@
 
     async join(roomId, uid) {
       this.roomId = roomId;
+      this.listenLive = false;
       this.initAudioElement();
 
       // Follow the engine the lecturer started the class with
@@ -276,6 +281,7 @@
 
       if (this.engine === 'mesh') {
         window.MeshListener.remoteAudio = this.remoteAudio;   // share the element we created on the tap
+        this.remoteAudio.muted = true;
         return window.MeshListener.join(roomId, uid);
       }
 
@@ -356,6 +362,7 @@
       this._track = track;
       if (!this.remoteAudio) this.initAudioElement();
       track.attach(this.remoteAudio);
+      this.remoteAudio.muted = !this.listenLive;
 
       // Audio context used by the recorder
       try {
@@ -405,6 +412,8 @@
         var p = a.play();
         if (p && p.catch) p.catch(function () {});
         try { if (this._room && this._room.startAudio) this._room.startAudio().catch(function () {}); } catch (e) {}
+      } else {
+        a.pause();
       }
     },
 
