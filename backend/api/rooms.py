@@ -5,7 +5,9 @@
 
 import logging
 import os
+import re
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import hmac
@@ -339,6 +341,11 @@ def update_live_controls(room_id):
             updates['attendanceOpen'] = bool(data['attendanceOpen'])
             if not data['attendanceOpen']:
                 updates['attendanceClosedAt'] = now_timestamp()
+        if 'chatOpen' in data:
+            if not isinstance(data['chatOpen'], bool):
+                return error_response('chatOpen must be true or false', 400)
+            updates['chatOpen'] = data['chatOpen']
+            updates['chatUpdatedAt'] = now_timestamp()
         if 'geofenceRadiusKm' in data:
             if room.get('status') == 'live':
                 return error_response('The location range cannot be changed while the class is live', 400)
@@ -351,6 +358,79 @@ def update_live_controls(room_id):
         return success_response(data=updates, message='Class controls updated')
     except Exception as e:
         return safe_error(e, 'Could not update class controls')
+
+
+# ── POST /api/rooms/<room_id>/messages ─────────────────────
+@rooms_bp.route('/<room_id>/messages', methods=['POST'])
+@require_student
+def create_live_message(room_id):
+    """Create a shared class message after checking room state and membership."""
+    try:
+        uid = request.current_user['uid']
+        profile = request.current_profile
+        db = get_firestore()
+        room_doc = db.collection('rooms').document(room_id).get()
+        if not room_doc.exists:
+            return error_response('Room not found', 404)
+        room = room_doc.to_dict() or {}
+        if room.get('status') != 'live':
+            return error_response('This class is not live right now.', 400)
+        if room.get('chatOpen', True) is not True:
+            return error_response('chat_closed', 403)
+
+        attendance = list(db.collection('attendance')
+            .where('studentId', '==', uid)
+            .where('roomId', '==', room_id)
+            .limit(10).stream())
+        if not any((doc.to_dict() or {}).get('leftAt') is None for doc in attendance):
+            return error_response('Join the live class before sending a message.', 403)
+
+        body = request.get_json(silent=True) or {}
+        text = body.get('text')
+        if not isinstance(text, str) or not text.strip():
+            return error_response('Message text is required.', 400)
+        text = text.strip()
+        if len(text) > 500:
+            return error_response('Messages must be 500 characters or fewer.', 400)
+
+        message_id = uuid.uuid4().hex
+        payload = {
+            'studentId': uid,
+            'studentName': str(profile.get('fullName') or 'Student')[:120],
+            'text': text,
+            'timestamp': int(time.time() * 1000),
+            'likes': 0,
+            'likedBy': {},
+            'answered': False,
+        }
+        get_realtime_db().child(f'rooms/{room_id}/questions/{message_id}').set(payload)
+        return success_response(data={'id': message_id, 'message': payload}, message='Message sent')
+    except Exception as e:
+        return safe_error(e, 'Could not send the message')
+
+
+# ── DELETE /api/rooms/<room_id>/questions/<message_id> ─────
+@rooms_bp.route('/<room_id>/questions/<message_id>', methods=['DELETE'])
+@require_lecturer
+def delete_live_message(room_id, message_id):
+    """Let only the room's lecturer remove a message from the shared feed."""
+    try:
+        uid = request.current_user['uid']
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', message_id):
+            return error_response('Invalid message ID', 400)
+        db = get_firestore()
+        room_doc = db.collection('rooms').document(room_id).get()
+        if not room_doc.exists:
+            return error_response('Room not found', 404)
+        if (room_doc.to_dict() or {}).get('lecturerId') != uid:
+            return error_response('You can only moderate your own class.', 403)
+        ref = get_realtime_db().child(f'rooms/{room_id}/questions/{message_id}')
+        if ref.get() is None:
+            return error_response('Message not found', 404)
+        ref.delete()
+        return success_response(message='Message removed from the class chat')
+    except Exception as e:
+        return safe_error(e, 'Could not remove the message')
 
 
 # ── POST /api/rooms/<room_id>/start ───────────────────────
@@ -388,6 +468,7 @@ def start_broadcast(room_id):
             'status':    'live',
             'joiningOpen': room.get('joiningOpen', True),
             'attendanceOpen': room.get('attendanceOpen', True),
+            'chatOpen': room.get('chatOpen', True),
             'geofenceRadiusKm': _safe_radius(room.get('geofenceRadiusKm')),
             'startedAt': now_timestamp(),
             'updatedAt': now_timestamp(),
@@ -397,6 +478,7 @@ def start_broadcast(room_id):
         rtdb.child(f'rooms/{room_id}').update({
             'isLive':    True,
             'status':    'live',
+            'chatOpen': room.get('chatOpen', True),
             'startedAt': now_timestamp(),
         })
 
@@ -606,6 +688,7 @@ def join_room(room_id):
         attendance_ref = db.collection('attendance').add({
             'studentId':   uid,
             'studentName': profile.get('fullName', ''),
+            'matricNumber': profile.get('studentId', ''),
             'roomId':      room_id,
             'courseCode':  room.get('courseCode', ''),
             'courseTitle': room.get('courseTitle', ''),

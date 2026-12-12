@@ -1,6 +1,6 @@
 /* ============================================================
    LectureCast — qa.js
-   Live Q&A: students ask, like, see lecturer answers in real time
+   Live class chat: students post, like, and see lecturer answers in real time
    ============================================================ */
 
 var auth      = window.LectureCastFirebase.auth;
@@ -34,6 +34,8 @@ var QAScreen = {
   questions: [],
   sortOrder: 'newest',
   _ref:      null,
+  _chatRef:  null,
+  chatOpen:  true,
 
   init: async function() {
     var params = new URLSearchParams(window.location.search);
@@ -60,6 +62,7 @@ var QAScreen = {
 
     this._updateHeader();
     this._listenQuestions();
+    this._listenChatState();
     this._bindUI();
     this._timer = setInterval(function() { if (QAScreen.questions.length) QAScreen._render(); }, 60000);
   },
@@ -110,6 +113,31 @@ var QAScreen = {
     });
   },
 
+  _listenChatState: function() {
+    var self = this;
+    this._chatRef = rtdb.ref(RTPaths.room(this.roomId) + '/chatOpen');
+    this._chatRef.on('value', function(snap) {
+      self.chatOpen = snap.val() !== false;
+      self._renderChatState();
+    });
+  },
+
+  _renderChatState: function() {
+    var input = document.getElementById('questionInput');
+    var button = document.getElementById('sendQuestionBtn');
+    var status = document.getElementById('chatStatus');
+    var connected = navigator.onLine !== false;
+    var canPost = this.chatOpen && connected;
+    if (input) {
+      input.disabled = !canPost;
+      input.placeholder = this.chatOpen ? (connected ? 'Message everyone…' : 'Connect to the internet to chat') : 'Chat paused by the lecturer';
+    }
+    if (button) button.disabled = !canPost;
+    if (status) status.textContent = !connected
+      ? 'Chat needs an internet connection.'
+      : (this.chatOpen ? 'Messages are shared with everyone. Only the lecturer sees matric numbers.' : 'The lecturer has paused new messages. You can still read the chat.');
+  },
+
   _render: function() {
     var feed    = document.getElementById('questionsFeed');
     var myUid   = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
@@ -125,7 +153,7 @@ var QAScreen = {
     if (!this.questions.length) {
       feed.innerHTML = '<div class="empty-state" style="padding:40px 16px">' +
         '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' +
-        '<p>No questions yet. Be the first to ask!</p></div>';
+        '<p>No messages yet. Start the class conversation.</p></div>';
       return;
     }
 
@@ -177,53 +205,38 @@ var QAScreen = {
 
   sendQuestion: async function() {
     var input = document.getElementById('questionInput');
-    var text  = input ? input.value.trim() : '';
-    if (!text) { Toast.error('Please type a question first.'); return; }
-    if (text.length > 500) { Toast.error('Please keep your question under 500 characters.'); return; }
-
-    var uid  = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
-    var name = _currentUser ? _currentUser.fullName : 'Student';
-    var questionId = 'lc-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-    var payload = {
-      studentId: uid || 'anonymous',
-      studentName: name,
-      text: text,
-      timestamp: Date.now(),
-      likes: 0,
-      likedBy: {},
-      answered: false
-    };
-    var path = RTPaths.roomQuestions(this.roomId) + '/' + questionId;
+    var text = input ? input.value.trim() : '';
+    if (!text) { Toast.error('Please type a message first.'); return; }
+    if (text.length > 500) { Toast.error('Please keep your message under 500 characters.'); return; }
+    if (!this.chatOpen) { Toast.info('The lecturer has paused new messages.'); return; }
+    if (navigator.onLine === false) { Toast.info('Connect to the internet before sending a message.'); return; }
+    var user = auth.currentUser;
+    if (!user) { Toast.error('Please sign in again before sending a message.'); return; }
     var btn = document.getElementById('sendQuestionBtn');
     setLoading(btn, true);
-
     try {
-      if (window.LectureCastOffline) {
-        await window.LectureCastOffline.put('rtdb:question', questionId, payload, { roomId: this.roomId, path: path, pending: true });
-      }
-      if (navigator.onLine === false) {
-        if (!window.LectureCastOfflineUI) throw new Error('Offline storage unavailable');
-        await window.LectureCastOfflineUI.queueRtdbSet(path, payload, 'question:' + questionId);
-        this.questions.push(Object.assign({ id: questionId, pending: true }, payload));
-        this._render();
-        Toast.success('Question saved on this device. It will send when online.');
-      } else {
-        try {
-          await rtdb.ref(path).set(payload);
-          Toast.success('Question sent!');
-        } catch (networkError) {
-          if (!window.LectureCastOfflineUI) throw networkError;
-          await window.LectureCastOfflineUI.queueRtdbSet(path, payload, 'question:' + questionId);
-          this.questions.push(Object.assign({ id: questionId, pending: true }, payload));
-          this._render();
-          Toast.success('Question saved locally. It will send when online.');
+      var token = await user.getIdToken();
+      var response = await fetch('/api/rooms/' + encodeURIComponent(this.roomId) + '/messages', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: text })
+      });
+      var result = await response.json().catch(function() { return {}; });
+      if (!response.ok || result.success === false) {
+        if (result.message === 'chat_closed') {
+          this.chatOpen = false;
+          this._renderChatState();
+          throw new Error('The lecturer has paused new messages.');
         }
+        throw new Error(result.message || 'Could not send your message.');
       }
       if (input) input.value = '';
+      Toast.success('Message sent to the class.');
     } catch(e) {
-      Toast.error('Could not save question on this device.');
+      Toast.error(e.message || 'Could not send your message.');
     } finally {
       setLoading(btn, false);
+      this._renderChatState();
     }
   },
 
@@ -255,6 +268,8 @@ var QAScreen = {
     if (input) input.addEventListener('keydown', function(e) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); self.sendQuestion(); }
     });
+    window.addEventListener('online', function() { self._renderChatState(); });
+    window.addEventListener('offline', function() { self._renderChatState(); });
 
     var sortBtn = document.getElementById('sortBtn');
     if (sortBtn) sortBtn.addEventListener('click', function() {
@@ -272,7 +287,11 @@ var QAScreen = {
     });
   },
 
-  destroy: function() { if (this._ref) this._ref.off(); if (this._timer) clearInterval(this._timer); },
+  destroy: function() {
+    if (this._ref) this._ref.off();
+    if (this._chatRef) this._chatRef.off();
+    if (this._timer) clearInterval(this._timer);
+  },
 };
 
 document.addEventListener('DOMContentLoaded', function() { QAScreen.init(); });

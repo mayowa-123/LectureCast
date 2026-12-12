@@ -15,7 +15,7 @@
 </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Live Q&A — LectureCast</title>
+  <title>Class Chat — LectureCast</title>
   <link rel="stylesheet" href="main.css">
   <link rel="stylesheet" href="dashboard.css">
   <link rel="stylesheet" href="live.css">
@@ -41,7 +41,7 @@
         <polyline points="15 18 9 12 15 6"/>
       </svg>
     </a>
-    <h2 style="font-size:1.0625rem; font-weight:700; color:var(--primary)">Live Q&amp;A</h2>
+    <h2 style="font-size:1.0625rem; font-weight:700; color:var(--primary)">Class Chat</h2>
     <button class="btn btn-outline btn-sm" id="leaveRoomBtn">Leave Room</button>
   </header>
 
@@ -61,24 +61,24 @@
     <button class="btn btn-outline btn-sm" id="leaveRoomBtn2">Leave Room</button>
   </div>
 
-  <!-- ── Ask a Question bar ───────────────────────────────── -->
+  <!-- ── Shared live-class message bar ────────────────────── -->
   <div class="qa-ask-row">
     <input
       type="text"
       id="questionInput"
       class="qa-input"
-      placeholder="Ask a question…"
+      placeholder="Message everyone…"
       maxlength="500"
       autocomplete="off"
     >
     <button class="btn btn-primary" id="sendQuestionBtn" style="flex-shrink:0; border-radius:var(--radius)">Send</button>
   </div>
 
-  <!-- ── Questions Feed ───────────────────────────────────── -->
+  <!-- ── Shared live-class chat ──────────────────────────── -->
   <div style="overflow-y:auto; flex:1; padding-bottom:16px">
 
     <div class="qa-feed-header">
-      <span class="qa-feed-title">Questions Feed</span>
+      <span class="qa-feed-title">Live Class Chat</span>
       <button class="qa-sort-btn" id="sortBtn">
         Newest
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -91,13 +91,13 @@
       <div class="empty-state" style="padding:40px 16px"><p>Loading...</p></div>
     </div>
 
-    <p style="text-align:center; font-size:0.75rem; color:var(--text-muted); padding:12px 16px">
+    <p id="chatStatus" aria-live="polite" style="text-align:center; font-size:0.75rem; color:var(--text-muted); padding:12px 16px">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:inline; vertical-align:middle; margin-right:4px">
         <circle cx="12" cy="12" r="10"/>
         <line x1="12" y1="8" x2="12" y2="12"/>
         <line x1="12" y1="16" x2="12.01" y2="16"/>
       </svg>
-      Only your questions are visible to the lecturer
+      Messages are shared with everyone. Only the lecturer sees matric numbers.
     </p>
 
   </div>

@@ -271,8 +271,10 @@ var BroadcastScreen = {
     if (panel) panel.style.display = r.status === 'live' ? '' : 'none';
     var join = document.getElementById('toggleJoiningBtn');
     var att = document.getElementById('toggleAttendanceBtn');
+    var chat = document.getElementById('toggleChatBtn');
     if (join) { join.textContent = r.joiningOpen === false ? 'Allow new students' : 'Stop accepting students'; join.className = 'btn ' + (r.joiningOpen === false ? 'btn-primary' : 'btn-secondary'); }
     if (att) { att.textContent = r.attendanceOpen === false ? 'Open attendance' : 'Close attendance'; att.className = 'btn ' + (r.attendanceOpen === false ? 'btn-primary' : 'btn-secondary'); }
+    if (chat) { chat.textContent = r.chatOpen === false ? 'Resume class chat' : 'Pause class chat'; chat.className = 'btn ' + (r.chatOpen === false ? 'btn-primary' : 'btn-secondary'); }
     var loc = document.getElementById('classLocationSummary');
     if (loc && window.LocationService) loc.textContent = 'Location range: ' + LocationService.radiusLabel(r.geofenceRadiusKm || 1) + (typeof r.roomLocationAccuracy === 'number' ? ' · Location captured' : '');
   },
@@ -285,8 +287,10 @@ var BroadcastScreen = {
     });
     var join = document.getElementById('toggleJoiningBtn');
     var att = document.getElementById('toggleAttendanceBtn');
+    var chat = document.getElementById('toggleChatBtn');
     if (join) join.onclick = function() { self._saveClassControl({ joiningOpen: self.roomData.joiningOpen === false }); };
     if (att) att.onclick = function() { self._saveClassControl({ attendanceOpen: self.roomData.attendanceOpen === false }); };
+    if (chat) chat.onclick = function() { self._saveClassControl({ chatOpen: self.roomData.chatOpen === false }); };
   },
 
   _saveClassControl: async function(changes) {
@@ -294,6 +298,7 @@ var BroadcastScreen = {
       await RoomsModule.updateLiveControls(this.roomId, changes);
       if (changes.hasOwnProperty('joiningOpen')) Toast.success(changes.joiningOpen ? 'New students can join this class.' : 'New student access is closed. Students already connected remain in class.');
       if (changes.hasOwnProperty('attendanceOpen')) Toast.success(changes.attendanceOpen ? 'Attendance is open.' : 'Attendance is closed. Students can continue listening.');
+      if (changes.hasOwnProperty('chatOpen')) Toast.success(changes.chatOpen ? 'Class chat is open. Students can post again.' : 'Class chat is paused. Students can still read messages.');
     } catch (e) { Toast.error(userFriendlyError(e, 'We could not update this class control.')); }
   },
 
@@ -538,7 +543,10 @@ var BroadcastScreen = {
       return db.collection(Collections.USERS).doc(u).get().then(function(s) {
         self._userCache[u] = s.exists ? s.data() : {};
       }).catch(function() {});
-    })).then(function() { self._renderRoster(); });
+    })).then(function() {
+      self._renderRoster();
+      self._renderQuestions(self._lastQuestions || []);
+    });
   },
 
   _renderRoster: function() {
@@ -653,13 +661,14 @@ var BroadcastScreen = {
         self._questionsById[child.key] = item;
       });
       questions.sort(function(a, b) { return (b.timestamp || 0) - (a.timestamp || 0); });
+      self._lastQuestions = questions;
+      self._ensureUsers(questions.map(function(q) { return q.studentId; }).filter(function(uid) { return uid && !self._userCache[uid]; }));
       self._renderQuestions(questions);
 
-      var unanswered = questions.filter(function(q) { return !q.answered; }).length;
       var badge = document.getElementById('qBadge');
       if (badge) {
-        badge.textContent = unanswered;
-        badge.classList.toggle('hidden', unanswered === 0);
+        badge.textContent = questions.length;
+        badge.classList.toggle('hidden', questions.length === 0);
       }
     });
     this._listeners.push({ ref: ref, event: 'value' });
@@ -668,6 +677,7 @@ var BroadcastScreen = {
   _renderQuestions: function(questions) {
     var container = document.getElementById('questionsList');
     var empty     = document.getElementById('questionsEmpty');
+    var self      = this;
     if (!container) return;
 
     if (!questions.length) {
@@ -682,6 +692,9 @@ var BroadcastScreen = {
       var colors   = ['#3b82f6','#8b5cf6','#f97316','#ef4444','#22c55e','#06b6d4','#f59e0b','#ec4899'];
       var color    = colors[Math.abs(q.studentName ? q.studentName.charCodeAt(0) : 0) % colors.length];
       var id       = bcEsc(q.id);
+      var profile  = (self._userCache || {})[q.studentId] || {};
+      var matricNo = q.matricNumber || profile.studentId || '';
+      var matric   = matricNo ? '<div class="text-muted" style="font-size:.75rem; margin:-4px 0 8px">Matric: ' + bcEsc(matricNo) + '</div>' : '';
 
       return '<div class="lecturer-q-card" id="q_' + id + '">' +
         '<div class="lecturer-q-header">' +
@@ -690,12 +703,14 @@ var BroadcastScreen = {
           '<span class="lecturer-q-time">' + bcEsc(bcAgo(q.timestamp)) + '</span>' +
           (q.answered ? '<span class="badge badge-success">Answered</span>' : '') +
         '</div>' +
+        matric +
         '<p class="lecturer-q-text">' + bcEsc(q.text || '') + '</p>' +
         ((q.likes || 0) > 0 ? '<div class="text-muted" style="font-size:0.75rem; margin-bottom:8px">👍 ' + (q.likes || 0) + ' student' + (q.likes === 1 ? '' : 's') + ' want this answered</div>' : '') +
         (q.lecturerAnswer ? '<div style="background:var(--surface); border-radius:var(--radius); padding:10px; margin-bottom:8px; font-size:0.8125rem"><strong>Your answer:</strong> ' + bcEsc(q.lecturerAnswer) + '</div>' : '') +
         '<div class="lecturer-q-actions">' +
           '<button class="btn btn-primary btn-sm" data-qaction="answer" data-qid="' + id + '">' + (q.lecturerAnswer ? 'Edit Answer' : 'Answer') + '</button>' +
           '<button class="btn btn-success btn-sm" data-qaction="done" data-qid="' + id + '" ' + (q.answered ? 'disabled' : '') + '>Mark Answered</button>' +
+          '<button class="btn btn-outline-danger btn-sm" data-qaction="delete" data-qid="' + id + '">Delete</button>' +
         '</div>' +
       '</div>';
     }).join('');
@@ -752,6 +767,16 @@ var BroadcastScreen = {
     Toast.success('Marked as answered.');
   },
 
+  deleteQuestion: async function(qId) {
+    if (!confirm('Remove this message from the class chat?')) return;
+    try {
+      await RoomsModule.callApi('/' + encodeURIComponent(this.roomId) + '/questions/' + encodeURIComponent(qId), 'DELETE');
+      Toast.success('Message removed from class chat.');
+    } catch (e) {
+      Toast.error(userFriendlyError(e, 'Could not remove this message.'));
+    }
+  },
+
   _bindUI: function() {
     var self = this;
 
@@ -762,6 +787,7 @@ var BroadcastScreen = {
       if (!btn) return;
       if (btn.dataset.qaction === 'answer') self.answerQuestion(btn.dataset.qid);
       if (btn.dataset.qaction === 'done')   self.markAnswered(btn.dataset.qid);
+      if (btn.dataset.qaction === 'delete') self.deleteQuestion(btn.dataset.qid);
     });
 
     // Notes textarea auto-resize
