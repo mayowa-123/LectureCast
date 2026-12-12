@@ -158,6 +158,21 @@
   overflow-y: auto;
 }
 
+@keyframes lc-swipe-enter-forward {
+  from { opacity: 0.86; transform: translateX(20px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes lc-swipe-enter-back {
+  from { opacity: 0.86; transform: translateX(-20px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.page-content.lc-swipe-enter-forward { animation: lc-swipe-enter-forward 220ms cubic-bezier(.2,.75,.25,1) both; }
+.page-content.lc-swipe-enter-back { animation: lc-swipe-enter-back 220ms cubic-bezier(.2,.75,.25,1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .page-content.lc-swipe-enter-forward,
+  .page-content.lc-swipe-enter-back { animation: none; }
+}
+
 /* ── Dashboard hero ────────────────────────────────────────── */
 .dashboard-hero {
   background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);

@@ -325,6 +325,80 @@ function initTabs(barId) {
   bindSwipeTabStrip(bar, tabs, function(tab) { tab.click(); }, surface);
 }
 
+// ── Student page navigation (Home, Classes, Live, History, Profile) ──
+function bindPageSwipeNavigation(role) {
+  role = role || (document.body && document.body.getAttribute('data-role'));
+  if (role !== 'student') return;
+
+  var nav = document.querySelector('nav.bottom-nav');
+  var surface = document.querySelector('main.page-content');
+  if (!nav || !surface || surface._lcPageSwipeBound) return;
+  surface._lcPageSwipeBound = true;
+
+  var startX = 0, startY = 0, tracking = false;
+  function ignoredTarget(target) {
+    if (!target || !target.closest) return false;
+    if (target.closest('a, button, input, select, textarea, [contenteditable="true"], [data-no-page-swipe], .bottom-nav, .modal-overlay, .dropdown-menu')) return true;
+    for (var node = target; node && node !== surface; node = node.parentElement) {
+      if (node.scrollWidth > node.clientWidth + 2) {
+        var overflowX = window.getComputedStyle(node).overflowX;
+        if (overflowX === 'auto' || overflowX === 'scroll') return true;
+      }
+    }
+    return false;
+  }
+  function routes() {
+    return Array.prototype.filter.call(nav.querySelectorAll('a.nav-item[href]'), function(link) {
+      return link.getAttribute('href') && link.getAttribute('href').charAt(0) !== '#';
+    });
+  }
+
+  surface.addEventListener('touchstart', function(e) {
+    tracking = !!(e.touches && e.touches.length === 1 && !ignoredTarget(e.target));
+    if (!tracking) return;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+  }, { passive: true });
+
+  surface.addEventListener('touchend', function(e) {
+    if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+    tracking = false;
+    var dx = e.changedTouches[0].clientX - startX;
+    var dy = e.changedTouches[0].clientY - startY;
+    var minDistance = Math.max(52, Math.min(80, window.innerWidth * 0.14));
+    if (Math.abs(dx) < minDistance || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
+
+    var items = routes();
+    var currentPath = window.location.pathname.split('/').pop() || 'index.html';
+    var currentIndex = -1;
+    items.forEach(function(link, index) {
+      try {
+        if (new URL(link.href, window.location.href).pathname.split('/').pop() === currentPath) currentIndex = index;
+      } catch (err) {}
+    });
+    if (currentIndex < 0) return;
+
+    var nextIndex = currentIndex + (dx < 0 ? 1 : -1);
+    if (nextIndex < 0 || nextIndex >= items.length) return;
+    try { sessionStorage.setItem('lc_page_swipe_direction', dx < 0 ? 'forward' : 'back'); } catch (err) {}
+    window.location.href = items[nextIndex].href;
+  }, { passive: true });
+
+  surface.addEventListener('touchcancel', function() { tracking = false; }, { passive: true });
+
+  // A small incoming motion makes route changes feel like a continuous swipe.
+  try {
+    var direction = sessionStorage.getItem('lc_page_swipe_direction');
+    if (direction) {
+      sessionStorage.removeItem('lc_page_swipe_direction');
+      surface.classList.add(direction === 'forward' ? 'lc-swipe-enter-forward' : 'lc-swipe-enter-back');
+      surface.addEventListener('animationend', function() {
+        surface.classList.remove('lc-swipe-enter-forward', 'lc-swipe-enter-back');
+      }, { once: true });
+    }
+  } catch (err) {}
+}
+
 // ── Sign out (called from profile.js) ────────────────────────
 async function signOut() {
   try {
@@ -483,6 +557,7 @@ var AppShell = {
         '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         self._icons[t[1]] + '</svg>' + t[2] + '</a>';
     }).join('');
+    bindPageSwipeNavigation(role);
   },
 
   /** Returns false if the user was redirected to their own dashboard. */
@@ -494,6 +569,7 @@ var AppShell = {
       return false;
     }
     if (role) this.buildNav(role);
+    else if (pageRole === 'student') bindPageSwipeNavigation('student');
     return true;
   }
 };
