@@ -32,7 +32,7 @@
 <body>
 <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("embedded");</script>
 
-<div class="app-page" id="appPage" style="padding-bottom:0">
+<div class="app-page qa-chat-page" id="appPage" style="padding-bottom:0">
 
   <!-- ── Top Bar ───────────────────────────────────────────── -->
   <header style="display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid var(--border); background:var(--bg); position:sticky; top:0; z-index:50">
@@ -75,7 +75,7 @@
   </div>
 
   <!-- ── Shared live-class chat ──────────────────────────── -->
-  <div style="overflow-y:auto; flex:1; padding-bottom:16px">
+  <div class="qa-chat-feed" style="overflow-y:auto; flex:1; padding-bottom:16px">
 
     <div class="qa-feed-header">
       <span class="qa-feed-title">Live Class Chat</span>

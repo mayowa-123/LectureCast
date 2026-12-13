@@ -117,23 +117,30 @@ var RoomsModule = {
   // ── FIND ROOM BY CODE ─────────────────────────────────────
   findRoomByCode: async function(code) {
     var upperCode = code.toUpperCase().trim();
+    var findInFirestore = async function() {
+      var snap = await db.collection(Collections.ROOMS)
+        .where('code', '==', upperCode).limit(1).get();
+      if (snap.empty) return null;
+      var doc = snap.docs[0];
+      return Object.assign({ id: doc.id }, doc.data());
+    };
     try {
       var idSnap = await rtdb.ref('roomCodes/' + upperCode).get();
       if (!idSnap.exists()) {
-        // Fallback: query Firestore directly
-        var snap = await db.collection(Collections.ROOMS)
-          .where('code', '==', upperCode).limit(1).get();
-        if (snap.empty) return null;
-        var doc = snap.docs[0];
-        return Object.assign({ id: doc.id }, doc.data());
+        return await findInFirestore();
       }
       var roomId  = idSnap.val();
       var docSnap = await db.collection(Collections.ROOMS).doc(roomId).get();
-      if (!docSnap.exists) return null;
+      if (!docSnap.exists) return await findInFirestore();
       return Object.assign({ id: roomId }, docSnap.data());
     } catch(e) {
       console.error('findRoomByCode error:', e);
-      return null;
+      // The RTDB index can fail independently; Firestore is the canonical room store.
+      try { return await findInFirestore(); }
+      catch (fallbackError) {
+        console.error('Firestore room-code fallback failed:', fallbackError);
+        throw fallbackError;
+      }
     }
   },
 
@@ -189,18 +196,38 @@ var RoomsModule = {
       startedAt: rtdbTimestamp(),
     });
 
-    // Tell the backend to notify students (never blocks or breaks going live)
-    try {
+    // Notify students after the live state is committed. This stays in the
+    // background so fan-out latency cannot delay the lecturer's class start.
+    var notifyLiveInBackground = async function() {
       var fb = window.LectureCastFirebase;
       var u  = fb && fb.auth && fb.auth.currentUser;
-      if (u) {
-        var token = await u.getIdToken();
-        fetch('/api/rooms/' + encodeURIComponent(roomId) + '/notify-live', {
-          method: 'POST',
-          headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
-        }).catch(function () {});
+      if (!u) throw new Error('Lecturer session is unavailable for notification request.');
+      var token = await u.getIdToken();
+      var notifyResponse, notifyResult = {};
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          notifyResponse = await fetch('/api/rooms/' + encodeURIComponent(roomId) + '/notify-live', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
+          });
+          notifyResult = await notifyResponse.json().catch(function() { return {}; });
+          if (notifyResponse.ok && notifyResult.success !== false &&
+              !(notifyResult.data && notifyResult.data.complete === false)) break;
+          if (notifyResponse.status < 500 ||
+              (notifyResult.data && notifyResult.data.no_active_tokens > 0) || attempt === 1) break;
+        } catch (requestError) {
+          if (attempt === 1) throw requestError;
+        }
       }
-    } catch (e) { console.warn('notify-live skipped:', e); }
+      if (!notifyResponse || !notifyResponse.ok || notifyResult.success === false ||
+          (notifyResult.data && notifyResult.data.complete === false)) {
+        throw new Error(notifyResult.message || 'Live notifications were incomplete.');
+      }
+    };
+    notifyLiveInBackground().catch(function(e) {
+      console.warn('[Rooms] Class is live, but live notification processing failed:', e);
+      if (window.Toast && Toast.warning) Toast.warning('Class is live, but student notifications could not be confirmed.');
+    });
   },
 
   // ── STOP BROADCAST ────────────────────────────────────────

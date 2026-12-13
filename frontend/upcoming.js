@@ -4,9 +4,9 @@
 (function () {
   'use strict';
 
-  function countdownText(ms) {
+  function countdownText(ms, status) {
     var diff = ms - Date.now();
-    if (diff <= 0) return 'Starting now';
+    if (diff <= 0) return status === 'live' ? 'Live now' : 'Awaiting lecturer';
     var mins = Math.floor(diff / 60000);
     var d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60;
     if (d > 0) return 'Starts in ' + d + 'd ' + h + 'h';
@@ -18,7 +18,10 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-countdown]'), function (el) {
       var ms = parseInt(el.getAttribute('data-countdown'), 10);
       // lecturer cards show their own wording; only touch labels that start with "Starts" or "Starting"
-      if (/^Start/.test(el.textContent)) el.textContent = countdownText(ms);
+      if (/^(Start|Awaiting)/.test(el.textContent)) {
+        var roomStatus = el.getAttribute('data-room-status');
+        el.textContent = countdownText(ms, roomStatus);
+      }
     });
   }
   setInterval(tick, 30000);
@@ -75,7 +78,7 @@
         var when = new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
         return '<div class="lc-up-row"><div class="lc-up-main"><strong>' + esc(r.courseCode) + '</strong> ' + esc(r.courseTitle) +
           '<div class="lc-up-sub">' + esc(when) + (r.lecturerName ? ' · ' + esc(r.lecturerName) : '') + '</div></div>' +
-          '<span class="lc-countdown" data-countdown="' + ms + '">' + esc(countdownText(ms)) + '</span></div>';
+          '<span class="lc-countdown" data-countdown="' + ms + '" data-room-status="' + esc(r.status || 'idle') + '">' + esc(countdownText(ms, r.status)) + '</span></div>';
       }).join('') +
       (rooms.length > shown.length ? '<div class="lc-up-more">+' + (rooms.length - shown.length) + ' more</div>' : '') +
       '</div>';

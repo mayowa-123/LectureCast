@@ -14,7 +14,7 @@ import hmac
 
 import requests
 from firebase_admin import firestore as fb_firestore
-from flask import Blueprint, request
+from flask import Blueprint, jsonify, request
 from jose import jwt
 from backend.services.firebase import get_firestore, get_realtime_db
 from backend.services.notifications import create_notification, notify_many, admin_uids
@@ -257,37 +257,83 @@ def find_room_by_code(code):
 
 
 def _notify_students_live(db, room_id, room):
-    """Notify students of the room's university + department. Sent once per go-live."""
+    """Fan out live notices once per start; retries skip already-created records."""
+    started = room.get('startedAt')
+    if not started:
+        result = {'status': 'failed', 'complete': False, 'notified': 0,
+                  'skipped': 0, 'failed': 0, 'error': 'missing_started_at'}
+        logger.error('Live notification cannot run without startedAt',
+                     extra={'room_id': room_id})
+        return result
+
     try:
-        started  = room.get('startedAt')
-        notified = room.get('liveNotifiedAt')
-        try:
-            if notified and started and notified >= started:
-                return 0
-        except Exception:
-            pass
-        db.collection('rooms').document(room_id).update(
-            {'liveNotifiedAt': datetime.now(timezone.utc)})
+        notified_at = _to_dt(room.get('liveNotifiedAt'))
+        started_at = _to_dt(started)
+        if notified_at and started_at and notified_at >= started_at:
+            return {'status': 'complete', 'complete': True,
+                    'notified': room.get('liveNotificationNotified', 0),
+                    'skipped': room.get('liveNotificationSkipped', 0),
+                    'failed': 0,
+                    'push_failed': room.get('liveNotificationPushFailed', 0),
+                    'no_active_tokens': room.get('liveNotificationNoActiveTokens', 0),
+                    'already_complete': True}
+
         students = (db.collection('users')
                     .where('role', '==', 'student')
                     .where('university', '==', room.get('university'))
                     .where('department', '==', room.get('department'))
                     .limit(500).stream())
-        sent = 0
+        sent = skipped = failed = push_failed = no_tokens = 0
         name = room.get('courseCode') or room.get('courseTitle') or 'Your lecture'
+        start_key = started.isoformat() if isinstance(started, datetime) else str(started)
         for stu in students:
-            create_notification(
-                stu.id, 'Class is live',
-                f"{name} has just started.",
-                notification_type='room_live',
-                data={'roomId': room_id},
-                link='student-dashboard.html',
-            )
-            sent += 1
-        return sent
-    except Exception:
-        logger.exception('Live notifications failed for room %s', room_id)
-        return 0
+            try:
+                notification_id = uuid.uuid5(
+                    uuid.NAMESPACE_URL, f'lecturecast:room-live:{room_id}:{start_key}:{stu.id}'
+                ).hex
+                notification_id_result = create_notification(
+                    stu.id, 'Class is live', f"{name} has just started.",
+                    notification_type='room_live', data={'roomId': room_id},
+                    link='student-dashboard.html', idempotency_key=notification_id,
+                    return_details=True,
+                )
+                if notification_id_result is None:
+                    skipped += 1  # category preference suppressed delivery
+                else:
+                    sent += 1
+                    push_failed += int(notification_id_result['push_status'] in ('failed', 'partial'))
+                    no_tokens += int(notification_id_result['push_status'] == 'no_tokens')
+            except Exception:
+                failed += 1
+                logger.exception('Live notification recipient failed',
+                                 extra={'room_id': room_id, 'student_id': stu.id})
+
+        complete = failed == 0 and push_failed == 0 and no_tokens == 0
+        result = {'status': 'complete' if complete else 'partial',
+                  'complete': complete, 'notified': sent, 'skipped': skipped,
+                  'failed': failed, 'push_failed': push_failed,
+                  'no_active_tokens': no_tokens}
+        update = {
+            'liveNotificationStatus': result['status'],
+            'liveNotificationNotified': sent,
+            'liveNotificationSkipped': skipped,
+            'liveNotificationFailed': failed,
+            'liveNotificationPushFailed': push_failed,
+            'liveNotificationNoActiveTokens': no_tokens,
+            'liveNotificationUpdatedAt': datetime.now(timezone.utc),
+        }
+        if complete:
+            update['liveNotifiedAt'] = datetime.now(timezone.utc)
+        db.collection('rooms').document(room_id).update(update)
+        logger.info('Live notification fan-out finished',
+                    extra={'room_id': room_id, **result})
+        return result
+    except Exception as exc:
+        logger.exception('Live notification fan-out failed',
+                         extra={'room_id': room_id})
+        return {'status': 'failed', 'complete': False, 'notified': 0,
+                'skipped': 0, 'failed': 1, 'push_failed': 0,
+                'no_active_tokens': 0, 'error': type(exc).__name__}
 
 
 # ── POST /api/rooms/<room_id>/notify-live ─────────────────
@@ -306,8 +352,12 @@ def notify_live(room_id):
             return error_response('You can only notify for your own rooms', 403)
         if room.get('status') != 'live':
             return error_response('Room is not live', 400)
-        sent = _notify_students_live(db, room_id, room)
-        return success_response(data={'notified': sent})
+        outcome = _notify_students_live(db, room_id, room)
+        if not outcome.get('complete'):
+            return jsonify({'success': False,
+                            'message': 'Some live notifications could not be processed; retry is safe.',
+                            'data': outcome}), 503
+        return success_response(data=outcome, message='Live notifications processed')
     except Exception as e:
         return safe_error(e, 'Could not send notifications')
 
@@ -482,10 +532,12 @@ def start_broadcast(room_id):
             'startedAt': now_timestamp(),
         })
 
-        _notify_students_live(db, room_id, room_ref.get().to_dict() or room)
+        notification_outcome = _notify_students_live(
+            db, room_id, room_ref.get().to_dict() or room)
 
         return success_response(
-            data={'roomId': room_id, 'status': 'live'},
+            data={'roomId': room_id, 'status': 'live',
+                  'notification': notification_outcome},
             message='Broadcast started successfully'
         )
 

@@ -273,7 +273,9 @@ const MeshListener = {
   roomId: null,
   pc: null,
   remoteAudio: null,
+  _studentsRef: null,
   _presenceRef: null,
+  _presenceData: null,
   latencyMs: 0,
   _iceBuffer: [],
   _audioContext: null,
@@ -309,13 +311,14 @@ const MeshListener = {
     console.log('[Listener] Student UID:', studentUid);
 
     // Register student in both places
-    const roomStudentsRef = rtdb.ref(RTPaths.roomStudents(roomId) + '/' + studentUid);
-    await roomStudentsRef.set({ uid: studentUid, role: 'student', joinedAt: rtdbTimestamp(), online: true });
-    roomStudentsRef.onDisconnect().remove();
+    this._presenceData = { uid: studentUid, role: 'student', joinedAt: rtdbTimestamp(), online: true };
+    this._studentsRef = rtdb.ref(RTPaths.roomStudents(roomId) + '/' + studentUid);
+    await this._studentsRef.set(this._presenceData);
+    await this._studentsRef.onDisconnect().remove();
 
     this._presenceRef = rtdb.ref(RTPaths.studentPresence(roomId, studentUid));
-    await this._presenceRef.set({ uid: studentUid, role: 'student', joinedAt: rtdbTimestamp(), online: true });
-    this._presenceRef.onDisconnect().remove();
+    await this._presenceRef.set(this._presenceData);
+    await this._presenceRef.onDisconnect().remove();
 
     console.log('[Listener] ✅ Registered in both locations');
 
@@ -385,6 +388,14 @@ const MeshListener = {
       const statusEl = document.getElementById('connectionStatus');
       if (statusEl) statusEl.textContent = pc.connectionState;
 
+      if (pc.connectionState === 'connected') this._restorePresence();
+      if (window.ListeningScreen && window.ListeningScreen.onTransportState) {
+        if (pc.connectionState === 'connected') window.ListeningScreen.onTransportState('connected');
+        else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          window.ListeningScreen.onTransportState('disconnected');
+        }
+      }
+
       if (pc.connectionState === 'failed') {
         console.error('[Listener] Connection FAILED');
         Toast.error('Connection lost. Reconnecting...');
@@ -438,11 +449,22 @@ const MeshListener = {
     if (this.remoteAudio) this.remoteAudio.volume = pct / 100;
   },
 
-  async leave() {
-    if (this._presenceRef) {
-      await this._presenceRef.remove();
-      this._presenceRef = null;
-    }
+  _restorePresence() {
+    [this._studentsRef, this._presenceRef].forEach(function(ref) {
+      if (!ref) return;
+      ref.set(MeshListener._presenceData)
+        .then(function() { return ref.onDisconnect().remove(); })
+        .catch(function(e) { console.warn('[Listener] Presence restore failed:', e); });
+    });
+  },
+
+  leave() {
+    [this._studentsRef, this._presenceRef].forEach(function(ref) {
+      if (ref) ref.remove().catch(e => console.warn('[Listener] Presence cleanup failed:', e));
+    });
+    this._studentsRef = null;
+    this._presenceRef = null;
+    this._presenceData = null;
     if (this.pc) {
       this.pc.close();
       this.pc = null;

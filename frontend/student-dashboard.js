@@ -20,6 +20,8 @@ var StudentDashboard = {
   _selectedRoom: null,
   _enrolledClasses: [],
   _liveRooms: [],
+  _liveRoomsProvisional: false,
+  _roomsServerSnapshotSeen: false,
 
   init: function() {
     if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
@@ -59,8 +61,9 @@ var StudentDashboard = {
         self._updateClassesToday();
       }).catch(function() {});
       window.LectureCastOfflineUI.getPageCache('student-dashboard:live:' + cacheUid).then(function(cached) {
-        if (!cached || !Array.isArray(cached.rooms)) return;
+        if (!cached || !Array.isArray(cached.rooms) || self._roomsServerSnapshotSeen) return;
         self._liveRooms = cached.rooms;
+        self._liveRoomsProvisional = true;
         self._renderRooms(cached.rooms);
         var liveEl = document.getElementById('heroLiveNow');
         if (liveEl) liveEl.textContent = cached.rooms.length;
@@ -251,20 +254,26 @@ var StudentDashboard = {
       .where('faculty',    '==', scope.faculty)
       .where('department', '==', scope.department);
 
+    this._roomsServerSnapshotSeen = false;
     this._unsubRooms = q.onSnapshot(function(snap) {
-      var byId = {};
-      (self._liveRooms || []).forEach(function(room) { if (room && room.id) byId[room.id] = room; });
-      var changes = snap.docChanges();
-      if (!self._roomsSnapshotSeen) {
-        byId = {};
-        snap.docs.forEach(function(doc) { byId[doc.id] = Object.assign({ id: doc.id }, doc.data()); });
+      var hasCacheMetadata = snap.metadata && typeof snap.metadata.fromCache === 'boolean';
+      var serverBacked = hasCacheMetadata ? !snap.metadata.fromCache : !self._roomsSnapshotSeen;
+      // A server-backed snapshot is authoritative, including an empty result.
+      // Before that point retain locally cached cards but mark them provisional.
+      var rooms = snap.docs.map(function(doc) { return Object.assign({ id: doc.id }, doc.data()); });
+      if (!serverBacked) self._liveRoomsProvisional = true;
+      if (!serverBacked && self._liveRoomsProvisional) {
+        var byId = {};
+        self._liveRooms.forEach(function(room) { if (room && room.id) byId[room.id] = room; });
+        rooms.forEach(function(room) { byId[room.id] = room; });
+        rooms = Object.keys(byId).map(function(id) { return byId[id]; });
       }
-      changes.forEach(function(change) {
-        if (change.type === 'removed') delete byId[change.doc.id];
-        else byId[change.doc.id] = Object.assign({ id: change.doc.id }, change.doc.data());
-      });
+      if (serverBacked) {
+        self._roomsServerSnapshotSeen = true;
+        self._liveRoomsProvisional = false;
+      }
       self._roomsSnapshotSeen = true;
-      var rooms = Object.keys(byId).map(function(id) { return byId[id]; }).sort(function(a, b) {
+      rooms.sort(function(a, b) {
         var tA = (a.startedAt && a.startedAt.toMillis) ? a.startedAt.toMillis() : 0;
         var tB = (b.startedAt && b.startedAt.toMillis) ? b.startedAt.toMillis() : 0;
         return tB - tA;
@@ -276,7 +285,7 @@ var StudentDashboard = {
       
       var liveEl = document.getElementById('heroLiveNow');
       if (liveEl) liveEl.textContent = rooms.length;
-      if (window.LectureCastOfflineUI) window.LectureCastOfflineUI.cachePage('student-dashboard:live:' + ((auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid)), { rooms: rooms }).catch(function() {});
+      if (serverBacked && window.LectureCastOfflineUI) window.LectureCastOfflineUI.cachePage('student-dashboard:live:' + ((auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid)), { rooms: rooms }).catch(function() {});
     }, function(err) {
       console.warn('[Dashboard] Error loading rooms:', err);
     });
@@ -293,7 +302,9 @@ var StudentDashboard = {
     if (!rooms.length) {
       if (empty) {
         empty.classList.remove('hidden');
-        empty.querySelector('p').textContent = emptyMessage || 'No live classes for your department right now. Is your class from another faculty or department? Join it with its room code above.';
+        empty.querySelector('p').textContent = this._liveRoomsProvisional
+          ? 'Showing saved data: no live classes were cached. Waiting for server confirmation.'
+          : (emptyMessage || 'No live classes for your department right now. Is your class from another faculty or department? Join it with its room code above.');
       }
       container.querySelectorAll('[data-room-id]').forEach(function(el) { el.remove(); });
       return;
@@ -301,7 +312,7 @@ var StudentDashboard = {
 
     if (empty) empty.classList.add('hidden');
 
-    container.innerHTML = rooms.map(function(r) {
+    container.innerHTML = (this._liveRoomsProvisional ? '<div class="empty-state" role="status"><p>Showing saved live classes while reconnecting. This list has not yet been confirmed by the server.</p></div>' : '') + rooms.map(function(r) {
       var startTime = r.startedAt && r.startedAt.toDate ? r.startedAt.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'}) : 'Now';
       
       return `
@@ -625,15 +636,15 @@ var StudentDashboard = {
       if (navigator.onLine === false) {
         if (!window.LectureCastOfflineUI) throw new Error('Offline storage unavailable');
         await window.LectureCastOfflineUI.queueFirestorePathSet(enrollmentPath, enrollment, { merge: true }, 'enrollment:' + roomId + ':' + uid);
-        alert('Joined locally. Your enrollment will sync when you are online.');
+        Toast.info('Joined locally. Your enrollment will sync when you are online.');
       } else {
         try {
           await db.collection(Collections.ROOMS).doc(roomId).collection('enrollments').doc(uid).set(enrollment, { merge: true });
-          alert('✅ Joined successfully! Redirecting...');
+          Toast.success('Joined successfully. Redirecting...');
         } catch (networkError) {
           if (!window.LectureCastOfflineUI) throw networkError;
           await window.LectureCastOfflineUI.queueFirestorePathSet(enrollmentPath, enrollment, { merge: true }, 'enrollment:' + roomId + ':' + uid);
-          alert('Joined locally. Your enrollment will sync when you are online.');
+          Toast.info('Joined locally. Your enrollment will sync when you are online.');
         }
       }
       setTimeout(function() {

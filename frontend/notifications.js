@@ -361,6 +361,7 @@
   }
 
   var messagingBound = false;
+  var foregroundRefreshBound = false;
 
   function bind() {
     addStyles();
@@ -390,6 +391,20 @@
     }).catch(function () {});
 
     autoPush();
+
+    // Refresh the inbox when the user returns to the page; no background polling.
+    if (!foregroundRefreshBound) {
+      foregroundRefreshBound = true;
+      var refreshForeground = function () {
+        if (document.visibilityState === 'hidden' || !currentUser()) return;
+        if (!ensurePanel().hidden) load().catch(function () {});
+        else api('?limit=100').then(function (data) {
+          setUnread(data.unreadCount || 0);
+        }).catch(function () {});
+      };
+      document.addEventListener('visibilitychange', refreshForeground);
+      window.addEventListener('focus', refreshForeground);
+    }
 
     if (!messagingBound && window.firebase && firebase.messaging && firebase.messaging.isSupported) {
       messagingBound = true;

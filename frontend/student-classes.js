@@ -23,7 +23,14 @@ function scEsc(s) {
 var StudentClassesPage = {
   _unsubs: [],
 
-  init: function() {
+  init: async function() {
+    // Firebase Auth may not have restored its persisted user yet; keep demo
+    // session fallback if Auth resolves without a signed-in user.
+    if (!auth.currentUser && auth.onAuthStateChanged) {
+      await new Promise(function(resolve) {
+        var off = auth.onAuthStateChanged(function() { off(); resolve(); });
+      });
+    }
     var role = _currentUser ? _currentUser.role : null;
     if (role && role !== 'student') {
       window.location.href = 'lecturer-dashboard.html';
@@ -92,46 +99,32 @@ var StudentClassesPage = {
       .where('studentId', '==', uid)
       .where('status', '==', 'active')
       .onSnapshot(function(enrollmentSnap) {
-        var previous = self._enrollmentIds || {};
-        var current = {};
-        enrollmentSnap.docs.forEach(function(doc) { current[doc.id] = doc; });
-        var changes = enrollmentSnap.docChanges();
-        var changed = changes.filter(function(change) {
-          return change.type === 'added' || change.type === 'modified';
-        }).map(function(change) { return change.doc; });
-        var removed = changes.filter(function(change) { return change.type === 'removed'; })
-          .map(function(change) { return change.doc.id; });
-        // Some SDK/browser combinations restore a snapshot without useful
-        // change records. Fall back once, not on every metadata callback.
-        if (!self._enrollmentIds || (!changed.length && !removed.length && Object.keys(previous).length !== enrollmentSnap.docs.length)) {
-          changed = enrollmentSnap.docs;
-        }
-        self._enrollmentIds = current;
-
-        var known = self._enrolledRooms || [];
-        var roomPromises = changed.map(function(doc) {
+        var roomPromises = enrollmentSnap.docs.map(function(doc) {
           var roomRef = doc.ref.parent.parent;
           return roomRef.get().then(function(roomSnap) {
             if (!roomSnap.exists) return null;
             var data = roomSnap.data();
             data.id = roomSnap.id;
             return data;
-          }).catch(function() { return null; });
+          });
         });
 
         Promise.all(roomPromises).then(function(rooms) {
           var byId = {};
-          known.forEach(function(r) { if (r && r.id) byId[r.id] = r; });
           rooms.filter(function(r) { return r; }).forEach(function(r) { byId[r.id] = r; });
-          removed.forEach(function(enrollmentId) {
-            var doc = previous[enrollmentId];
-            if (doc && doc.ref && doc.ref.parent && doc.ref.parent.parent) delete byId[doc.ref.parent.parent.id];
-          });
           var valid = Object.keys(byId).map(function(id) { return byId[id]; });
           self._enrolledRooms = valid;
           self._renderEnrolledClasses(valid);
           self._renderUpcomingClasses(valid.filter(function(r) { return ScheduleUtil.hasSchedule(r); }));
           if (window.LectureCastOfflineUI) window.LectureCastOfflineUI.cachePage('student-classes:' + uid, { rooms: valid }).catch(function() {});
+        }).catch(function(err) {
+          if (self._enrolledRooms && self._enrolledRooms.length) {
+            console.warn('[MyClasses] Room refresh failed; keeping the last useful list:', err);
+            if (window.Toast && Toast.warning) Toast.warning('Some class details could not be refreshed. Showing saved data.');
+          } else {
+            self._showError('myClassesList', err);
+            self._showError('upcomingClassesList', err);
+          }
         });
       }, function(err) {
         // Do not replace usable cached content with a reconnect error.

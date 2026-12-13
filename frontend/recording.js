@@ -12,6 +12,9 @@ class LectureRecorder {
     this.audioStream = null;
     this.listeningStarted = false;
     this.analyzerStream = null; // ✅ NEW: Use analyzer stream
+    this._stopPromise = null;
+    this._savePromise = null;
+    this._recorderStopped = true;
     
     this.initElements();
     this.attachListeners();
@@ -104,6 +107,14 @@ class LectureRecorder {
 
   async startRecording() {
     try {
+      if (this.recordedChunks.length) {
+        await this.finishForRoomEnd();
+        if (this.recordedChunks.length) {
+          this.showStatus('The previous recording is still unsaved. Retry saving before starting another recording.', 'error');
+          return;
+        }
+      }
+
       // ✅ FIX: Try analyzer stream first (safe for recording)
       if (!this.analyzerStream && window.Listener && window.Listener._audioContext) {
         this.createAnalyzerStream();
@@ -144,7 +155,14 @@ class LectureRecorder {
         this.showStatus('Recording error: ' + event.error, 'error');
       };
 
+      this.mediaRecorder.onstop = () => {
+        this._recorderStopped = true;
+        this.isRecording = false;
+        if (this.timerInterval) { clearInterval(this.timerInterval); this.timerInterval = null; }
+      };
+
       this.mediaRecorder.start();
+      this._recorderStopped = false;
       this.isRecording = true;
       this.startTime = Date.now();
 
@@ -168,33 +186,72 @@ class LectureRecorder {
   }
 
   stopRecording() {
-    if (!this.mediaRecorder || !this.isRecording) return;
+    return this._finishRecording();
+  }
 
-    this.mediaRecorder.stop();
-    this.isRecording = false;
+  finishForRoomEnd() {
+    return this._finishRecording();
+  }
 
-    // Clear timer
-    if (this.timerInterval) {
-      clearInterval(this.timerInterval);
-    }
+  async _finishRecording() {
+    if (this._savePromise) return this._savePromise;
+    var recorder = this.mediaRecorder;
+    if (!recorder && !this.recordedChunks.length) return false;
 
-    // Update UI
-    this.startBtn.style.display = 'block';
-    this.stopBtn.style.display = 'none';
-    this.statusDisplay.textContent = '⏳ Processing recording...';
-    this.statusDisplay.style.background = 'rgba(59, 130, 246, 0.1)';
-    this.statusDisplay.style.color = '#3b82f6';
+    this._savePromise = (async () => {
+      if (recorder && !this._recorderStopped) {
+        await new Promise((resolve, reject) => {
+          var finished = false;
+          var priorStop = recorder.onstop;
+          var priorError = recorder.onerror;
+          var timeoutId = setTimeout(() => finish(new Error('Timed out waiting for the recording to stop.')), 5000);
+          var finish = (error) => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timeoutId);
+            recorder.onstop = priorStop;
+            recorder.onerror = priorError;
+            if (error) reject(error); else resolve();
+          };
+          recorder.onstop = (event) => {
+            if (priorStop) priorStop.call(recorder, event);
+            finish();
+          };
+          recorder.onerror = (event) => {
+            if (priorError) priorError.call(recorder, event);
+            finish((event && event.error) || new Error('MediaRecorder failed while stopping'));
+          };
+          try { if (recorder.state !== 'inactive') recorder.stop(); }
+          catch (error) { finish(error); }
+        });
+      }
 
-    // Save file after chunks are processed
-    setTimeout(() => {
-      this.saveRecordingToLibrary();
-    }, 500);
+      this.isRecording = false;
+      if (this.timerInterval) { clearInterval(this.timerInterval); this.timerInterval = null; }
+      if (this.startBtn) this.startBtn.style.display = 'block';
+      if (this.stopBtn) this.stopBtn.style.display = 'none';
+      if (!this.recordedChunks.length) return false;
+      if (this.statusDisplay) {
+        this.statusDisplay.textContent = '⏳ Processing recording...';
+        this.statusDisplay.style.background = 'rgba(59, 130, 246, 0.1)';
+        this.statusDisplay.style.color = '#3b82f6';
+      }
+      return await this.saveRecordingToLibrary();
+    })().catch((err) => {
+      console.error('[Recording] Finalize error:', err);
+      this.showStatus('Could not finish saving this recording. It may not be available in the library.', 'error');
+      return false;
+    }).finally(() => {
+      this._savePromise = null;
+      this._stopPromise = null;
+    });
+    return this._savePromise;
   }
 
   saveRecordingToLibrary() {
     if (this.recordedChunks.length === 0) {
       this.showStatus('❌ No audio recorded. Try recording again.', 'error');
-      return;
+      return Promise.resolve(false);
     }
 
     try {
@@ -203,7 +260,8 @@ class LectureRecorder {
       
       if (blob.size < 1000) {
         this.showStatus('❌ Recording too short. Try again.', 'error');
-        return;
+        this.recordedChunks = [];
+        return Promise.resolve(false);
       }
 
       // Determine file extension
@@ -223,7 +281,7 @@ class LectureRecorder {
       const save = window.LectureCastDownloads && window.LectureCastDownloads.saveRecording;
       if (!save) throw new Error('LectureCast offline library is unavailable');
 
-      save(blob, {
+      return save(blob, {
         title: `${room.courseCode || 'Lecture'} recording`,
         filename: filename,
         roomId: window.ListeningScreen && window.ListeningScreen.roomId || null,
@@ -243,10 +301,12 @@ class LectureRecorder {
       }).catch((err) => {
         console.error('[Recording] Library save error:', err);
         this.showStatus('Could not save this recording in LectureCast. Please try again.', 'error');
+        throw err;
       });
     } catch (err) {
       console.error('[Recording] Save error:', err);
       this.showStatus('Error saving recording: ' + err.message, 'error');
+      return Promise.reject(err);
     }
   }
 

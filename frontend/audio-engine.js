@@ -335,10 +335,23 @@
       });
 
       room.on(LK.RoomEvent.Reconnecting, function () { setStatus('reconnecting'); Toast.warning('Connection lost. Reconnecting...'); });
-      room.on(LK.RoomEvent.Reconnected,  function () { setStatus('connected'); });
+      var restorePresence = function (ref) {
+        if (!ref) return;
+        ref.set(data).then(function() { return ref.onDisconnect().remove(); })
+          .catch(function(e) { console.warn('[Audio] Presence restore failed:', e); });
+      };
+      room.on(LK.RoomEvent.Reconnected,  function () {
+        setStatus('connected');
+        restorePresence(self._studentsRef);
+        restorePresence(self._presenceRef);
+        if (window.ListeningScreen && window.ListeningScreen.onTransportState) window.ListeningScreen.onTransportState('connected');
+      });
       room.on(LK.RoomEvent.Disconnected, function () {
         setStatus('disconnected');
-        if (!self._leaving) Toast.error('Disconnected from the class.');
+        if (!self._leaving) {
+          Toast.error('Disconnected from the class.');
+          if (window.ListeningScreen && window.ListeningScreen.onTransportState) window.ListeningScreen.onTransportState('disconnected');
+        }
       });
 
       try {
@@ -419,20 +432,22 @@
 
     async _cleanupLiveKit() {
       if (this._statsTimer) { clearInterval(this._statsTimer); this._statsTimer = null; }
-      try {
-        if (this._studentsRef) await this._studentsRef.remove();
-        if (this._presenceRef) await this._presenceRef.remove();
-      } catch (e) {}
+      var studentsRef = this._studentsRef;
+      var presenceRef = this._presenceRef;
       this._studentsRef = null;
       this._presenceRef = null;
-      if (this._room) { try { await this._room.disconnect(); } catch (e) {} this._room = null; }
+      var room = this._room;
+      this._room = null;
+      if (room) { try { room.disconnect(); } catch (e) {} }
       this._track = null;
       if (this._lkCtx) { try { this._lkCtx.close(); } catch (e) {} this._lkCtx = null; }
+      if (studentsRef) studentsRef.remove().catch(function(e) { console.warn('[Audio] Presence cleanup failed:', e); });
+      if (presenceRef) presenceRef.remove().catch(function(e) { console.warn('[Audio] Presence cleanup failed:', e); });
     },
 
     async leave() {
       if (this.engine === 'mesh') {
-        await window.MeshListener.leave();   // also removes the shared audio element
+        window.MeshListener.leave();   // local teardown is synchronous; RTDB cleanup remains best effort
         this.remoteAudio = null;
         this.engine = null;
         return;

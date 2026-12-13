@@ -6,6 +6,27 @@
 /* ── Base is mobile (< 480px) ──────────────────────────────── */
 /* All base styles are already mobile-first in main/auth/dashboard/live css */
 
+/* The standalone student chat is a viewport-height flex column. Keep the
+   feed as the scrollable flex child instead of allowing it to grow unbounded. */
+@media (max-width: 767px) {
+  .qa-chat-page {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .qa-chat-feed {
+    min-height: 0;
+    flex: 1 1 0;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+
+  .broadcaster-page-content {
+    padding-bottom: calc(280px + env(safe-area-inset-bottom));
+  }
+}
+
 /* ── Small screens (360px – 480px) ────────────────────────── */
 @media (max-width: 360px) {
   .stat-grid-4         { grid-template-columns: repeat(2, 1fr); }

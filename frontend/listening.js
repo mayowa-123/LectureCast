@@ -22,12 +22,16 @@ function lcEscape(s) {
 
 // ── Timeout helper: a step that hangs now fails after `ms` instead of waiting forever ──
 function withTimeout(promise, ms, label) {
-  return Promise.race([
-    promise,
-    new Promise(function(_, reject) {
-      setTimeout(function() { reject(new Error(label + ' timed out')); }, ms);
-    })
-  ]);
+  return new Promise(function(resolve, reject) {
+    var timer = setTimeout(function() { reject(new Error(label + ' timed out')); }, ms);
+    Promise.resolve(promise).then(function(value) {
+      clearTimeout(timer);
+      resolve(value);
+    }, function(error) {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
 }
 
 // ── Safe Sentry helpers: never break the app, even if Sentry fails to load ──
@@ -43,6 +47,7 @@ var ListeningScreen = {
   _unsubAttendance: null,
   _isListening: false,
   _connecting: false,
+  _leaveStarted: false,
 
   init: async function() {
     if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
@@ -279,6 +284,34 @@ var ListeningScreen = {
     }
   },
 
+  onTransportState: function(state) {
+    if (state === 'reconnecting' || this._leaveStarted) return;
+    var status = document.getElementById('connectionStatus');
+    var label = document.getElementById('listeningLabel');
+    var circle = document.getElementById('listeningCircle');
+    var startBtn = document.getElementById('startListeningBtn');
+    var liveBtn = document.getElementById('listenLiveBtn');
+    if (state === 'connected') {
+      this._isListening = true;
+      if (status) status.textContent = 'connected';
+      if (label) label.textContent = 'LIVE';
+      if (circle) circle.classList.remove('paused');
+      if (startBtn) startBtn.classList.add('hidden');
+      if (liveBtn) liveBtn.style.display = 'flex';
+      return;
+    }
+    if (state !== 'disconnected') return;
+    this._isListening = false;
+    if (status) status.textContent = 'disconnected';
+    if (label) label.textContent = 'DISCONNECTED';
+    if (circle) circle.classList.add('paused');
+    if (liveBtn) liveBtn.style.display = 'none';
+    if (startBtn) { startBtn.classList.remove('hidden'); startBtn.disabled = false; startBtn.textContent = 'Reconnect'; }
+    if (window.lectureRecorder && window.lectureRecorder.finishForRoomEnd) {
+      window.lectureRecorder.finishForRoomEnd().catch(function(e) { console.error('[Recording] Final save failed:', e); });
+    }
+  },
+
   _listenStudentCount: function() {
     var ref = rtdb.ref(RTPaths.roomStudents(this.roomId));
     ref.on('value', function(snap) {
@@ -309,6 +342,9 @@ var ListeningScreen = {
         if (circle) circle.classList.add('paused');
         if (label)  label.textContent = neverStarted ? 'WAITING' : 'ENDED';
         Toast.info(neverStarted ? 'Waiting for the lecturer to start the class.' : 'The lecturer has ended this broadcast.');
+        if (!neverStarted && window.lectureRecorder && window.lectureRecorder.finishForRoomEnd) {
+          window.lectureRecorder.finishForRoomEnd().catch(function(e) { console.error('[Recording] Final save failed:', e); });
+        }
       }
       wasLive = (isLive === true);
     });
@@ -382,10 +418,27 @@ var ListeningScreen = {
   },
 
   _leave: async function(dest) {
-    if (window.LectureCastHost) LectureCastHost.stop();
-    await Listener.leave();
-    await this._recordLeave();
-    this._cleanup();
+    if (this._leaveStarted) return;
+    this._leaveStarted = true;
+    var attendanceId = this._attendanceId;
+    var joinedAtMs = this._joinedAtMs;
+    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    this._isListening = false;
+    try { sessionStorage.removeItem('lc_active_room'); } catch(e) {}
+    try { if (window.LectureCastHost) LectureCastHost.stop(); } catch(e) {}
+    try { this._cleanup(); }
+    catch(e) { console.warn('[Listening] Local listener cleanup failed:', e); }
+    try { await withTimeout(Promise.resolve(Listener.leave()), 1200, 'Audio cleanup'); }
+    catch(e) { console.warn('[Listening] Audio cleanup did not finish before navigation:', e); }
+    if (attendanceId && uid) {
+      try {
+        await withTimeout(db.collection(Collections.ATTENDANCE).doc(attendanceId).update({
+          leftAt: serverTimestamp(),
+          durationSeconds: joinedAtMs ? Math.max(0, Math.round((Date.now() - joinedAtMs) / 1000)) : 0
+        }), 1200, 'Attendance leave update');
+      } catch(e) { console.warn('[Attendance] Leave update failed or timed out:', e); }
+    }
+    this._attendanceId = null;
     window.location.href = (typeof dest === 'string' && dest) ? dest : 'student-dashboard.html';
   },
 
