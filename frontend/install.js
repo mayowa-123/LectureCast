@@ -24,6 +24,30 @@
     return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
   }
 
+  function installFromProfile() {
+    if (installed()) {
+      if (window.Toast) Toast.info('LectureCast is already installed on this device.');
+      return Promise.resolve({ outcome: 'installed' });
+    }
+    if (deferred) {
+      var installEvent = deferred;
+      deferred = null;
+      return installEvent.prompt().then(function () { return installEvent.userChoice; }).then(function (choice) {
+        hide();
+        return choice;
+      });
+    }
+    var ua = navigator.userAgent || '';
+    var instructions = isIOS()
+      ? 'In Safari, tap Share, then choose “Add to Home Screen”.'
+      : (/android/i.test(ua)
+          ? 'In Chrome, open the browser menu and choose “Install app” or “Add to Home screen”.'
+          : 'Open your browser menu and choose “Install LectureCast” or “Install this site as an app”, if available.');
+    if (window.Toast) Toast.info(instructions, 6000);
+    else window.alert(instructions);
+    return Promise.resolve({ outcome: 'instructions' });
+  }
+
   function style() {
     if (document.getElementById('lc-install-style')) return;
     var s = document.createElement('style');
@@ -86,6 +110,8 @@
   // Manual trigger for a button of your own: LectureCastInstall.prompt()
   window.LectureCastInstall = {
     canInstall: function () { return !!deferred; },
+    isInstalled: installed,
+    installFromProfile: installFromProfile,
     prompt: function () {
       if (deferred) { deferred.prompt(); return deferred.userChoice; }
       return Promise.resolve(null);

@@ -117,29 +117,40 @@ var Guard = {
     });
   },
   redirectIfLoggedIn: function() {
-    // Check sessionStorage first (faster)
-    var cached = sessionStorage.getItem('lc_demo_user');
-    if (cached) {
-      try {
-        var u = JSON.parse(cached);
-        window.location.href = u.role === 'lecturer'
-          ? 'lecturer-dashboard.html' : 'student-dashboard.html';
-        return;
-      } catch(e) {}
+    if (!window._lcFirebaseConfigured) {
+      var cached = sessionStorage.getItem('lc_demo_user');
+      if (cached) {
+        try {
+          var u = JSON.parse(cached);
+          window.location.href = u.role === 'lecturer' ? 'lecturer-dashboard.html' : 'student-dashboard.html';
+        } catch(e) {}
+      }
+      return;
     }
-    if (!window._lcFirebaseConfigured) return;
     window.LectureCastFirebase.auth.onAuthStateChanged(async function(user) {
       if (!user) return;
       try {
         var snap = await window.LectureCastFirebase.db
           .collection(window.LectureCastFirebase.Collections.USERS)
           .doc(user.uid).get();
-        var role = snap.exists ? snap.data().role : 'student';
-        cacheProfile(snap.data());
+        if (!snap.exists) {
+          sessionStorage.removeItem('lc_demo_user');
+          localStorage.removeItem('lc_cached_profile');
+          var errorBox = document.getElementById('loginError');
+          var errorText = document.getElementById('loginErrorText');
+          if (errorBox && errorText) {
+            errorText.textContent = 'Your sign-in exists, but your LectureCast profile is missing. Finish account setup or contact your university’s LectureCast administrator.';
+            errorBox.classList.remove('hidden');
+          }
+          return;
+        }
+        var data = snap.data();
+        var role = data.role;
+        cacheProfile(data);
         window.location.href = role === 'lecturer'
           ? 'lecturer-dashboard.html' : 'student-dashboard.html';
       } catch(e) {
-        window.location.href = 'student-dashboard.html';
+        console.warn('[Auth] Could not verify account profile:', e);
       }
     });
   },

@@ -175,6 +175,14 @@
         <span class="form-error hidden" id="confirmError"></span>
       </div>
 
+      <div class="signup-consents" aria-label="Sign-up choices">
+        <label class="signup-consent-row">
+          <input type="checkbox" id="signupNotificationOptIn">
+          <span>I’d like optional class, attendance and announcement notifications. I can change this later in Profile. <span class="text-muted">Optional</span></span>
+        </label>
+        <p class="body-sm text-muted">If you opt in, your browser may ask for notification permission when you create your account. You can continue if you decline.</p>
+      </div>
+
       <button type="button" class="btn btn-primary btn-full btn-lg" id="step1Next">Continue</button>
 
       <div class="divider-text" id="googleDivider">or</div>
@@ -267,10 +275,13 @@
         <span class="form-error hidden" id="departmentError"></span>
       </div>
 
-      <p class="auth-terms mb-16">
-        By creating an account you agree to our
-        <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a>.
-      </p>
+      <div class="signup-consents" aria-label="Sign-up choices">
+        <label class="signup-consent-row">
+          <input type="checkbox" id="signupNotificationOptInFinal">
+          <span>I’d like optional class, attendance and announcement notifications. I can change this later in Profile. <span class="text-muted">Optional</span></span>
+        </label>
+        <p class="body-sm text-muted">If you opt in, your browser may ask for notification permission when you create your account. You can continue if you decline.</p>
+      </div>
 
       <div class="flex gap-12">
         <button type="button" class="btn btn-secondary flex-1" id="step3Back">Back</button>

@@ -192,7 +192,10 @@
       throw new Error('Push notifications are not supported in this browser.');
     }
 
-    var permission = await Notification.requestPermission();
+    var permission = Notification.permission;
+    if (permission !== 'granted') {
+      permission = await Notification.requestPermission();
+    }
     if (permission !== 'granted') {
       throw new Error(
         'Notification permission was not granted.'

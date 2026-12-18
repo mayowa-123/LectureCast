@@ -111,6 +111,20 @@ var ProfileScreen = {
       libraryRow.addEventListener('keydown', function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLibrary(); } });
     }
 
+    var installRow = document.getElementById('installAppRow');
+    if (installRow && window.LectureCastInstall && LectureCastInstall.isInstalled()) {
+      installRow.hidden = true;
+    }
+    if (installRow) installRow.addEventListener('click', function() {
+      if (window.LectureCastInstall && LectureCastInstall.installFromProfile) {
+        LectureCastInstall.installFromProfile().catch(function() {
+          if (window.Toast) Toast.error('Could not open the install option. Try your browser menu.');
+        });
+      } else if (window.Toast) {
+        Toast.info('Open your browser menu and choose “Install app” or “Add to Home screen”.');
+      }
+    });
+
     // Dark mode
     var dmToggle = document.getElementById('toggleDarkMode');
     if (dmToggle) dmToggle.addEventListener('change', function(e) {

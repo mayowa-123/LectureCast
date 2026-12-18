@@ -15,7 +15,7 @@ var serverTimestamp = window.LectureCastFirebase.serverTimestamp;
 // ── Error messages ────────────────────────────────────────────
 function friendlyError(code) {
   var map = {
-    'auth/user-not-found':        'No account found with that email.',
+    'auth/user-not-found':        'No account was found for that email. Check the address or create an account.',
     'auth/wrong-password':        'Incorrect password. Please try again.',
     'auth/invalid-email':         'Please enter a valid email address.',
     'auth/user-disabled':         'This account has been disabled.',
@@ -24,8 +24,9 @@ function friendlyError(code) {
     'auth/email-already-in-use':  'An account already exists with that email.',
     'auth/weak-password':         'Password must be at least 6 characters.',
     'auth/popup-closed-by-user':  'Sign-in was cancelled.',
-    'auth/invalid-credential':    'Email or password is incorrect.',
-    'auth/unauthorized-domain':   'Google sign-in is not available here yet. Please use email and password, or contact support.',
+    'auth/invalid-credential':    'We could not sign you in. Check your email and password, or create an account if you are new to LectureCast.',
+    'lecturecast/profile-missing':'Your sign-in worked, but your LectureCast profile is missing. Please finish account setup or contact your university’s LectureCast administrator.',
+    'auth/unauthorized-domain':   'Google sign-in is not available here yet. Please use email and password, or contact your university’s LectureCast administrator.',
     'auth/operation-not-allowed': 'Google sign-in is temporarily unavailable. Please use email and password instead.',
     'auth/popup-blocked':         'Your browser blocked the Google window. Allow pop-ups for this site and try again.',
     'auth/cancelled-popup-request':'Sign-in was cancelled.',
@@ -80,7 +81,15 @@ var AuthModule = {
     try {
       var cred = await auth.signInWithEmailAndPassword(email, password);
       var snap = await db.collection(Collections.USERS).doc(cred.user.uid).get();
-      var role = snap.exists ? snap.data().role : 'student';
+      if (!snap.exists) {
+        await auth.signOut();
+        sessionStorage.removeItem('lc_demo_user');
+        localStorage.removeItem('lc_cached_profile');
+        var missingProfile = new Error('LectureCast profile missing after authentication.');
+        missingProfile.code = 'lecturecast/profile-missing';
+        throw missingProfile;
+      }
+      var role = snap.data().role;
 
       // Save to sessionStorage so dashboards can use it
       if (snap.exists) {
@@ -180,6 +189,16 @@ var SignupModule = {
   _existingProfile: null,
   _initialized: false,
 
+  _bindConsentControls: function() {
+    [['signupNotificationOptIn', 'signupNotificationOptInFinal']].forEach(function(ids) {
+      var first = document.getElementById(ids[0]);
+      var final = document.getElementById(ids[1]);
+      if (!first || !final) return;
+      first.addEventListener('change', function() { final.checked = first.checked; });
+      final.addEventListener('change', function() { first.checked = final.checked; });
+    });
+  },
+
   init: function() {
     // The page asks for init twice (auth.js and an inline script); binding twice would
     // double every click, including the final "Create Account".
@@ -189,6 +208,7 @@ var SignupModule = {
     this._bindStep1();
     this._bindStep2();
     this._bindStep3();
+    this._bindConsentControls();
 
     // Role toggle
     var radios = document.querySelectorAll('input[name="role"]');
@@ -262,7 +282,9 @@ var SignupModule = {
     });
     var note = document.getElementById('googleNote');
     if (note) {
-      note.textContent = 'Signed in with Google as ' + (user.email || 'your Google account') + '. Finish setting up your account.';
+      note.textContent = existing
+        ? 'Signed in with Google as ' + (user.email || 'your Google account') + '. Finish setting up your account.'
+        : 'Your Google sign-in worked, but your LectureCast profile is missing or incomplete. Finish setup to restore access.';
       note.classList.remove('hidden');
     }
 
@@ -410,10 +432,22 @@ var SignupModule = {
     var btn     = document.getElementById('step3Submit');
     var errBox  = document.getElementById('signupError');
     var errTxt  = document.getElementById('signupErrorText');
+    var wantsNotifications = !!((document.getElementById('signupNotificationOptInFinal') || {}).checked);
+    var notificationPermission = 'default';
+    var permissionRequest = null;
+    // Ask only from this explicit Create Account click after an opt-in.
+    if (wantsNotifications && window.Notification && Notification.permission === 'default') {
+      try { permissionRequest = Notification.requestPermission(); } catch (permissionError) {}
+    } else if (wantsNotifications && window.Notification) {
+      notificationPermission = Notification.permission;
+    }
     setLoading(btn, true);
     if (errBox) errBox.classList.add('hidden');
 
     try {
+      if (permissionRequest) {
+        try { notificationPermission = await permissionRequest; } catch (permissionError) { notificationPermission = 'denied'; }
+      }
       var uid, email;
       if (this.googleUser) {
         uid   = this.googleUser.uid;
@@ -441,9 +475,10 @@ var SignupModule = {
         createdAt:  serverTimestamp(),
         provider:   this.googleUser ? 'google' : 'email',
         photoURL:   this.googleUser ? (this.googleUser.photoURL || '') : '',
+        optionalNotificationsOptIn: wantsNotifications && notificationPermission === 'granted',
         preferences: {
           darkMode: false, screenAwake: true,
-          notifications: true, audioQuality: 'high',
+          notifications: wantsNotifications && notificationPermission === 'granted', audioQuality: 'high',
           micVolume: 70, speakerVolume: 80,
         }
       };
@@ -470,6 +505,10 @@ var SignupModule = {
 
       // Save to Firestore
       await db.collection(Collections.USERS).doc(uid).set(profile, { merge: !!this.googleUser });
+
+      if (wantsNotifications && notificationPermission === 'granted' && window.LectureCastNotifications) {
+        try { await window.LectureCastNotifications.enablePush(true); } catch (pushError) { console.warn('[Signup] Push setup skipped:', pushError.message); }
+      }
 
       // Save to sessionStorage for immediate use
       var fresh = await db.collection(Collections.USERS).doc(uid).get();

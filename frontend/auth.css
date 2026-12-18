@@ -296,6 +296,34 @@
 
 .auth-terms a { color: var(--primary); }
 
+.signup-consents {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 18px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.signup-consent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text);
+  font-size: .875rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.signup-consent-row input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--primary);
+}
+.signup-consent-row a { color: var(--primary); text-decoration: underline; }
+.signup-consents > p { margin: 0 0 0 28px; line-height: 1.45; }
+
 /* Step indicator for multi-step signup */
 .auth-steps {
   display: flex;

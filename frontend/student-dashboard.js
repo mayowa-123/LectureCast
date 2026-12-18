@@ -22,6 +22,7 @@ var StudentDashboard = {
   _liveRooms: [],
   _liveRoomsProvisional: false,
   _roomsServerSnapshotSeen: false,
+  _roomsLoadError: false,
 
   init: function() {
     if (window.lcSweepStaleRooms) window.lcSweepStaleRooms();
@@ -272,6 +273,7 @@ var StudentDashboard = {
         self._roomsServerSnapshotSeen = true;
         self._liveRoomsProvisional = false;
       }
+      self._roomsLoadError = false;
       self._roomsSnapshotSeen = true;
       rooms.sort(function(a, b) {
         var tA = (a.startedAt && a.startedAt.toMillis) ? a.startedAt.toMillis() : 0;
@@ -288,6 +290,9 @@ var StudentDashboard = {
       if (serverBacked && window.LectureCastOfflineUI) window.LectureCastOfflineUI.cachePage('student-dashboard:live:' + ((auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid)), { rooms: rooms }).catch(function() {});
     }, function(err) {
       console.warn('[Dashboard] Error loading rooms:', err);
+      self._roomsLoadError = true;
+      self._liveRoomsProvisional = true;
+      self._renderRooms(self._liveRooms || []);
     });
   },
 
@@ -302,8 +307,12 @@ var StudentDashboard = {
     if (!rooms.length) {
       if (empty) {
         empty.classList.remove('hidden');
-        empty.querySelector('p').textContent = this._liveRoomsProvisional
-          ? 'Showing saved data: no live classes were cached. Waiting for server confirmation.'
+        empty.querySelector('p').textContent = this._roomsLoadError
+          ? (navigator.onLine === false ? 'You’re offline. No saved live classes are available on this device.' : 'Couldn’t load live classes. Check your connection and try again.')
+          : this._liveRoomsProvisional
+          ? (navigator.onLine === false
+              ? 'You’re offline. No saved live classes are available on this device.'
+              : 'Checking for live classes…')
           : (emptyMessage || 'No live classes for your department right now. Is your class from another faculty or department? Join it with its room code above.');
       }
       container.querySelectorAll('[data-room-id]').forEach(function(el) { el.remove(); });
@@ -312,7 +321,7 @@ var StudentDashboard = {
 
     if (empty) empty.classList.add('hidden');
 
-    container.innerHTML = (this._liveRoomsProvisional ? '<div class="empty-state" role="status"><p>Showing saved live classes while reconnecting. This list has not yet been confirmed by the server.</p></div>' : '') + rooms.map(function(r) {
+    container.innerHTML = (this._liveRoomsProvisional ? '<div class="empty-state" role="status"><p>' + (this._roomsLoadError ? (navigator.onLine === false ? 'You’re offline. Showing saved live classes, which may be out of date.' : 'Couldn’t refresh live classes. Showing saved data, which may be out of date.') : (navigator.onLine === false ? 'Showing saved live classes. This list may be out of date.' : 'Checking for updates to saved live classes…')) + '</p></div>' : '') + rooms.map(function(r) {
       var startTime = r.startedAt && r.startedAt.toDate ? r.startedAt.toDate().toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'}) : 'Now';
       
       return `
