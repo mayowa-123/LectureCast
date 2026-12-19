@@ -94,10 +94,13 @@
       <div class="live-bar-course" id="barCourseCode">CS101</div>
       <div class="live-bar-name" id="barCourseName">Introduction to Algorithms</div>
     </div>
-    <button class="btn btn-outline-danger btn-sm" id="stopBroadcastTopBtn">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
-      Stop
-    </button>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn btn-outline btn-sm" id="shareLiveClassButton" type="button" aria-label="Share this live class">Share</button>
+      <button class="btn btn-outline-danger btn-sm" id="stopBroadcastTopBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+        Stop
+      </button>
+    </div>
   </header>
 
   <!-- ── On-Air Status Bar ─────────────────────────────────── -->
@@ -263,7 +266,7 @@
   <div class="modal-sheet" style="max-height:90vh; overflow-y:auto">
     <div class="modal-handle"></div>
     <h3 class="modal-title">Set up this class</h3>
-    <p style="color:var(--text-muted); font-size:.9rem; line-height:1.45">Your current location will be saved when you start. Students must be within the range you choose.</p>
+    <p style="color:var(--text-muted); font-size:.9rem; line-height:1.45">Choose the attendance range, then scan a QR code with your phone to confirm the lecturer location. Students must be within the range you choose.</p>
     <div class="form-group">
       <label class="form-label" for="preLiveRadius">Location range</label>
       <select class="form-select" id="preLiveRadius"></select>
@@ -273,7 +276,7 @@
       <label class="form-label" for="customRadiusKm">Custom range (up to 5 kilometres)</label>
       <input class="form-input" id="customRadiusKm" type="number" min="0.1" max="5" step="0.1" value="1">
     </div>
-    <button class="btn btn-primary btn-full" id="startClassSetupBtn" type="button">Capture location and start class</button>
+    <button class="btn btn-primary btn-full" id="startClassSetupBtn" type="button">Show phone activation QR</button>
   </div>
 </div>
 
@@ -319,8 +322,10 @@
 <script src="js/speech-to-text.js"></script>
 <script src="js/whisper-transcriber.js"></script>
 <script src="js/ai-assistant.js"></script>
+<script src="vendor/qrcodejs/qrcode.min.js"></script>
 <script src="broadcast.js"></script>
 <script src="broadcast-host.js"></script>
+<script src="share.js"></script>
 <script>
   // AI Integration for Broadcaster
   document.addEventListener('DOMContentLoaded', () => {

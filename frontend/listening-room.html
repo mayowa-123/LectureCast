@@ -44,7 +44,10 @@
       <div class="live-bar-course" id="barCourseCode">CS101</div>
       <div class="live-bar-name" id="barCourseName">Introduction to Algorithms</div>
     </div>
-    <button class="btn btn-outline btn-sm" id="leaveRoomTopBtn">Leave Room</button>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn btn-outline btn-sm" id="shareLiveClassButton" type="button" aria-label="Share this live class">Share</button>
+      <button class="btn btn-outline btn-sm" id="leaveRoomTopBtn">Leave Room</button>
+    </div>
   </header>
 
   <!-- ── Page Content ─────────────────────────────────────── -->
@@ -343,6 +346,7 @@
 <script src="listening.js"></script>
 <script src="live-host.js"></script>
 <script src="recording.js"></script>
+<script src="share.js"></script>
 
 	<script src="offline-store.js"></script>
 	<script src="offline-ui.js"></script>

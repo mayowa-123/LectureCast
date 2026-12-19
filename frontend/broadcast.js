@@ -39,6 +39,9 @@ var BroadcastScreen = {
   _lecturerLocation: null,
   _locationError: '',
   _uiReady: false,
+  _activationUnsub: null,
+  _activationRequested: false,
+  _startInProgress: false,
 
   init: async function() {
     // Opened inside the overlay while a class is already live? Never start a second broadcast.
@@ -62,7 +65,13 @@ var BroadcastScreen = {
 
     var loaded = await this._loadRoom();
     if (!loaded) return;
-    if (this.roomData && this.roomData.status === 'live') this._goLive();
+    this._activationRequested = this.roomData && this.roomData.status === 'waiting_for_location';
+    this._bindActivationListener();
+    if (this.roomData && (this.roomData.status === 'live' || this.roomData.status === 'active')) {
+      this._locationSaved = typeof this.roomData.roomLat === 'number' && typeof this.roomData.roomLng === 'number';
+      this._lecturerLocation = this._locationSaved ? { lat: this.roomData.roomLat, lng: this.roomData.roomLng, accuracy: this.roomData.roomLocationAccuracy } : null;
+      this._goLive();
+    }
     else this._showPreLiveSetup();
   },
 
@@ -71,7 +80,7 @@ var BroadcastScreen = {
     var modal = document.getElementById('preLiveSetupModal');
     var select = document.getElementById('preLiveRadius');
     var start = document.getElementById('startClassSetupBtn');
-    if (!modal || !select || !start) { this._goLive(); return; }
+    if (!modal || !select || !start) { this._beginPhoneActivation(); return; }
     var options = LocationService.RADIUS_OPTIONS || [];
     select.innerHTML = options.map(function(o) { return '<option value="' + o.value + '">' + o.label + ' — ' + o.help + '</option>'; }).join('') + '<option value="custom">Custom</option>';
     select.value = String(this.roomData.geofenceRadiusKm || 1);
@@ -82,55 +91,124 @@ var BroadcastScreen = {
       var radius = select.value === 'custom' ? Number(document.getElementById('customRadiusKm').value) : Number(select.value);
       radius = LocationService.normalizeRadius(radius);
       if (!isFinite(radius) || radius < 0.1 || radius > 5) { Toast.error('Choose a location range between 100 metres and 5 kilometres.'); return; }
-      start.disabled = true; start.textContent = 'Saving settings...';
+      start.disabled = true; start.textContent = 'Preparing phone QR…';
       try {
         await RoomsModule.updateLiveControls(self.roomId, { geofenceRadiusKm: radius });
         self.roomData.geofenceRadiusKm = radius;
         Modal.close('preLiveSetupModal');
-        await self._goLive();
+        await self._beginPhoneActivation();
       } catch (e) {
         Toast.error(userFriendlyError(e, 'We could not save the class settings. Please try again.'));
-        start.disabled = false; start.textContent = 'Capture location and start class';
+        start.disabled = false; start.textContent = 'Show phone activation QR';
       }
     };
     Modal.open('preLiveSetupModal');
   },
 
-  /**
-   * Gate: the class cannot go live until the lecturer's location is captured and saved.
-   * Without it, geofencing (and therefore reliable attendance) would be impossible.
-   */
+  _beginPhoneActivation: async function() {
+    try {
+      if (navigator.onLine === false) throw new Error('Reconnect before preparing the phone activation QR.');
+      this._activationRequested = true;
+      var activation = await RoomsModule.beginPhoneActivation(this.roomId);
+      if (!activation || !activation.ticket || !activation.roomCode) throw new Error('The phone activation QR could not be prepared.');
+      this._showPhoneActivation(activation);
+      return true;
+    } catch (error) {
+      this._activationRequested = false;
+      Toast.error(userFriendlyError(error, 'Could not prepare phone activation. Please try again.'));
+      return false;
+    }
+  },
+
+  _showPhoneActivation: function(activation) {
+    var self = this;
+    var modal = document.getElementById('phoneActivationModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'phoneActivationModal';
+      modal.className = 'modal-overlay';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(4,25,31,.82);';
+      modal.innerHTML = '<section style="width:min(100%,420px);padding:24px;border-radius:18px;background:#fff;text-align:center;box-shadow:0 22px 70px rgba(0,0,0,.25)">' +
+        '<h2 style="margin:0 0 8px">Use your phone for class location</h2>' +
+        '<p style="margin:0 0 16px;color:#52656a">Scan this QR with your phone camera, sign in as the lecturer if asked, then confirm the GPS location.</p>' +
+        '<div id="phoneActivationQr" style="display:inline-flex;justify-content:center;align-items:center;min-height:248px;min-width:248px;padding:12px;background:#fff;border:1px solid #d7e4e7;border-radius:12px"></div>' +
+        '<div id="phoneActivationCode" style="margin:12px 0;font-size:1.15rem;letter-spacing:.18em;font-weight:800;color:#0b7186"></div>' +
+        '<p id="phoneActivationStatus" role="status" aria-live="polite" style="margin:0 0 16px;color:#52656a">Waiting for your phone · QR expires in 8 minutes</p>' +
+        '<button type="button" id="closePhoneActivationBtn" class="btn btn-secondary btn-full">Close — keep waiting</button></section>';
+      document.body.appendChild(modal);
+      document.getElementById('closePhoneActivationBtn').onclick = function() { modal.style.display = 'none'; };
+    }
+    modal.style.display = 'flex';
+    document.getElementById('phoneActivationCode').textContent = activation.roomCode;
+    document.getElementById('phoneActivationStatus').textContent = 'Waiting for your phone · QR expires in 8 minutes';
+    var qrHost = document.getElementById('phoneActivationQr');
+    qrHost.innerHTML = '';
+    var qrUrl = window.location.origin + '/start/' + encodeURIComponent(activation.roomCode) + '#ticket=' + encodeURIComponent(activation.ticket);
+    if (window.QRCode) {
+      new QRCode(qrHost, { text: qrUrl, width: 224, height: 224, colorDark: '#0b2630', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+    } else {
+      var link = document.createElement('a');
+      link.href = qrUrl; link.textContent = 'Open the phone activation link'; link.target = '_blank'; link.rel = 'noopener';
+      qrHost.appendChild(link);
+    }
+  },
+
+  _bindActivationListener: function() {
+    var self = this;
+    if (this._activationUnsub) this._activationUnsub();
+    this._activationUnsub = db.collection(Collections.ROOMS).doc(this.roomId).onSnapshot(function(snapshot) {
+      if (!snapshot.exists) return;
+      var data = snapshot.data() || {};
+      self.roomData = Object.assign({}, self.roomData, data);
+      if (data.status === 'active' && self._activationRequested) {
+        self._activationRequested = false;
+        self._locationSaved = typeof data.roomLat === 'number' && typeof data.roomLng === 'number';
+        self._lecturerLocation = self._locationSaved ? { lat: data.roomLat, lng: data.roomLng, accuracy: data.roomLocationAccuracy } : null;
+        var activationModal = document.getElementById('phoneActivationModal');
+        var activationStatus = document.getElementById('phoneActivationStatus');
+        if (activationStatus) activationStatus.textContent = 'Phone location confirmed. Starting the live class on this laptop…';
+        if (activationModal) setTimeout(function() { activationModal.style.display = 'none'; }, 900);
+        self._goLive();
+      }
+      self._renderClassControls();
+    }, function(error) {
+      console.warn('[Broadcast] Phone activation listener failed:', error);
+    });
+  },
+
+  /** Start only after the phone has completed the authenticated location handshake. */
   _goLive: async function() {
+    if (this._startInProgress) return;
     if (navigator.onLine === false) {
       Toast.error('No internet connection. Reconnect before starting the class.', 3500);
       return;
     }
-    if (typeof Toast.info === 'function') Toast.info('Getting your location...');
-    var ok = this._locationSaved ? true : await this._captureAndSaveLecturerLocation();
-    if (!ok) {
+    if (!this._locationSaved || !this._lecturerLocation) {
+      this._locationError = 'Use the phone QR on this laptop and confirm GPS from the lecturer phone.';
       this._showLocationBlocker();
       return;
     }
-    this._hideLocationBlocker();
+    this._startInProgress = true;
+    try {
+      this._hideLocationBlocker();
+      var started = await this._startBroadcast();
+      if (!started) { this._showStartFailure(); return; }
+      this._hideStartFailure();
+      this._showEngineNote();
+      if (window.LectureCastBroadcastHost) LectureCastBroadcastHost.start(this.roomData || {}, this.roomId);
+      if (window.ScreenAwake) ScreenAwake.enableIfPreferred();
 
-    var started = await this._startBroadcast();
-    if (!started) {
-      this._showStartFailure();
-      return;
-    }
-    this._hideStartFailure();
-    this._showEngineNote();
-    if (window.LectureCastBroadcastHost) LectureCastBroadcastHost.start(this.roomData || {}, this.roomId);
-    if (window.ScreenAwake) ScreenAwake.enableIfPreferred();
-
-    if (!this._uiReady) {
-      this._uiReady = true;
-      this._listenStudents();
-      this._listenQuestions();
-      this._bindUI();
-      this._bindClassControls();
-      initTabs('broadcastTabs');
-      this._startRoster();
+      if (!this._uiReady) {
+        this._uiReady = true;
+        this._listenStudents();
+        this._listenQuestions();
+        this._bindUI();
+        this._bindClassControls();
+        initTabs('broadcastTabs');
+        this._startRoster();
+      }
+    } finally {
+      this._startInProgress = false;
     }
   },
 
@@ -209,8 +287,8 @@ var BroadcastScreen = {
           '<h3 style="margin:8px 0;">Location needed to start class</h3>' +
           '<p style="font-size:14px;color:#444;margin:0 0 8px;">Students are checked against your location for attendance, so the class can\'t go live without it.</p>' +
           '<p id="locationBlockerMsg" style="font-size:13px;color:#b00020;margin:0 0 16px;"></p>' +
-          '<p style="font-size:13px;color:#444;margin:0 0 16px;">Turn on your phone\'s location (GPS), allow location for this site, then try again.</p>' +
-          '<button id="locationRetryBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#0f766e;color:#fff;font-size:16px;margin-bottom:8px;">Try again</button>' +
+          '<p style="font-size:13px;color:#444;margin:0 0 16px;">Scan the activation QR with your phone, allow precise location, and confirm the class location there.</p>' +
+          '<button id="locationRetryBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#0f766e;color:#fff;font-size:16px;margin-bottom:8px;">Show phone QR again</button>' +
           '<button id="locationBackBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#e5e7eb;color:#111;font-size:16px;">Back to dashboard</button>' +
         '</div>';
       document.body.appendChild(el);
@@ -220,14 +298,14 @@ var BroadcastScreen = {
       document.getElementById('locationRetryBtn').onclick = function() {
         var btn = document.getElementById('locationRetryBtn');
         btn.disabled = true;
-        btn.textContent = 'Getting location...';
-        self._goLive();
+        btn.textContent = 'Preparing QR...';
+        self._beginPhoneActivation().finally(function() { btn.disabled = false; btn.textContent = 'Show phone QR again'; });
       };
     }
     document.getElementById('locationBlockerMsg').textContent = this._locationError || '';
     var retry = document.getElementById('locationRetryBtn');
     retry.disabled = false;
-    retry.textContent = 'Try again';
+    retry.textContent = 'Show phone QR again';
     el.style.display = 'flex';
   },
 
@@ -1015,6 +1093,7 @@ var BroadcastScreen = {
   destroy: function() {
     this._stopGuard();
     this._stopRoster();
+    if (this._activationUnsub) { try { this._activationUnsub(); } catch (e) {} this._activationUnsub = null; }
     if (this._controlUnsub) { try { this._controlUnsub(); } catch (e) {} this._controlUnsub = null; }
     this._listeners.forEach(function(l) { l.ref.off(l.event); });
     this._listeners = [];

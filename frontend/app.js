@@ -105,6 +105,33 @@ function cacheProfile(profile) {
   } catch(e) {}
 }
 
+// Keep only the two explicit room workflows as auth return targets. This prevents
+// external/open redirects while preserving room codes and the phone ticket hash.
+var AuthRedirect = {
+  key: 'lc_auth_return_to',
+  validate: function(raw) {
+    if (!raw || typeof raw !== 'string' || raw.charAt(0) !== '/' || raw.indexOf('//') === 0 || raw.indexOf('\\') !== -1) return null;
+    try {
+      var url = new URL(raw, window.location.origin);
+      if (url.origin !== window.location.origin || !/^\/(?:join|start)\/[A-Za-z0-9]{6}\/?$/.test(url.pathname)) return null;
+      return url.pathname + url.search + url.hash;
+    } catch (e) { return null; }
+  },
+  get: function() {
+    var candidate = null;
+    try { candidate = new URLSearchParams(window.location.search).get('returnTo'); } catch (e) {}
+    var safe = this.validate(candidate);
+    if (safe) { try { sessionStorage.setItem(this.key, safe); } catch (e) {} return safe; }
+    try { return this.validate(sessionStorage.getItem(this.key)); } catch (e) { return null; }
+  },
+  take: function(defaultUrl) {
+    var target = this.get();
+    try { sessionStorage.removeItem(this.key); } catch (e) {}
+    return target || defaultUrl;
+  }
+};
+window.AuthRedirect = AuthRedirect;
+
 // ── Guard — preview-safe auth checks ─────────────────────────
 var Guard = {
   requireAuth: function() {
@@ -112,7 +139,9 @@ var Guard = {
     if (!firebase_ready) return;
     window.LectureCastFirebase.auth.onAuthStateChanged(function(user) {
       if (!user && !sessionStorage.getItem('lc_demo_user')) {
-        window.location.href = 'login.html';
+        var current = window.location.pathname + window.location.search + window.location.hash;
+        var returnTo = AuthRedirect.validate(current);
+        window.location.href = returnTo ? '/login.html?returnTo=' + encodeURIComponent(returnTo) : 'login.html';
       }
     });
   },
@@ -122,7 +151,7 @@ var Guard = {
       if (cached) {
         try {
           var u = JSON.parse(cached);
-          window.location.href = u.role === 'lecturer' ? 'lecturer-dashboard.html' : 'student-dashboard.html';
+          window.location.href = AuthRedirect.take(u.role === 'lecturer' ? 'lecturer-dashboard.html' : 'student-dashboard.html');
         } catch(e) {}
       }
       return;
@@ -147,8 +176,8 @@ var Guard = {
         var data = snap.data();
         var role = data.role;
         cacheProfile(data);
-        window.location.href = role === 'lecturer'
-          ? 'lecturer-dashboard.html' : 'student-dashboard.html';
+        window.location.href = AuthRedirect.take(role === 'lecturer'
+          ? 'lecturer-dashboard.html' : 'student-dashboard.html');
       } catch(e) {
         console.warn('[Auth] Could not verify account profile:', e);
       }

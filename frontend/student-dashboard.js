@@ -387,7 +387,9 @@ var StudentDashboard = {
    * used when joining from this page, so there is only one way into a class.
    */
   _handleJoinParam: async function() {
-    var roomId = new URLSearchParams(window.location.search).get('join');
+    var joinParams = new URLSearchParams(window.location.search);
+    var roomId = joinParams.get('join');
+    var expectedCode = String(joinParams.get('joinCode') || '').trim().toUpperCase();
     if (!roomId) return;
     try { window.history.replaceState(null, '', window.location.pathname); } catch(e) {}
 
@@ -402,12 +404,12 @@ var StudentDashboard = {
     try {
       var snap = await db.collection(Collections.ROOMS).doc(roomId).get();
       var d = snap.exists ? snap.data() : null;
-      if (!d || d.status !== 'live') {
+      if (!d || d.status !== 'live' || (expectedCode && String(d.code || '').toUpperCase() !== expectedCode)) {
         Toast.error('That class is no longer live.');
         return;
       }
       StudentDashboard.askForCode(
-        snap.id, d.courseCode, d.code,
+        snap.id, d.courseCode, expectedCode || d.code,
         typeof d.roomLat === 'number' ? d.roomLat : null,
         typeof d.roomLng === 'number' ? d.roomLng : null, Number(d.geofenceRadiusKm || 1)
       );

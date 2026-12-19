@@ -17,7 +17,7 @@ firebase.initializeApp({
 });
 
 var lcMessaging = firebase.messaging();
-var CACHE_NAME = 'lecturecast-shell-v5';
+var CACHE_NAME = 'lecturecast-shell-v6';
 
 // Cache the complete local route shell at install time. Remote data remains
 // online-only, while a previously installed app can still open its routes and
@@ -26,6 +26,7 @@ var SHELL = [
   './', './index.html', './login.html', './signup.html',
   './admin.html', './ai-assistant.html', './analytics.html',
   './attendance-history.html', './broadcaster.html',
+  './join.html', './start.html',
   './lecturer-attendance.html', './lecturer-dashboard.html', './library.html',
   './lecturer-rooms.html', './listening-room.html', './live-notes.html',
   './live-now.html', './live-qa.html', './profile.html', './report.html',
@@ -37,7 +38,8 @@ var SHELL = [
   './admin.js', './analytics.js', './attendance.js', './audio-engine.js',
   './broadcast-host.js', './broadcast.js', './enrollment-manager.js',
   './lecturer-attendance.js', './lecturer-dashboard.js', './lecturer-rooms.js',
-  './listening.js', './live-host.js', './live-now.js', './location-service.js', './downloads.js', './library.js',
+  './listening.js', './live-host.js', './live-now.js', './location-service.js', './downloads.js', './library.js', './share.js',
+  './vendor/qrcodejs/qrcode.min.js', './og/lecturecast-share.png',
   './notes.js', './notifications.js', './profile.js', './qa.js', './recording.js',
   './report.js', './rooms.js', './schedule.js', './student-classes.js',
   './student-dashboard.js', './upcoming.js', './webrtc.js',

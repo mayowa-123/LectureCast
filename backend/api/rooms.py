@@ -4,8 +4,11 @@
 # ============================================================
 
 import logging
+import hashlib
+import math
 import os
 import re
+import secrets
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -30,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_GEOFENCE_RADIUS_KM = 1.0
 MAX_GEOFENCE_RADIUS_KM = 5.0
+PHONE_ACTIVATION_TTL_SECONDS = 8 * 60
+PHONE_LOCATION_MAX_ACCURACY_METERS = 150
 
 
 def _safe_radius(value):
@@ -483,6 +488,142 @@ def delete_live_message(room_id, message_id):
         return safe_error(e, 'Could not remove the message')
 
 
+# ── POST /api/rooms/<room_id>/phone-activation ────────────
+@rooms_bp.route('/<room_id>/phone-activation', methods=['POST'])
+@require_lecturer
+def begin_phone_activation(room_id):
+    """Create a short-lived, single-use ticket for the lecturer's phone GPS fix."""
+    try:
+        uid = request.current_user['uid']
+        db = get_firestore()
+        room_ref = db.collection('rooms').document(room_id)
+        room_doc = room_ref.get()
+        if not room_doc.exists:
+            return error_response('Room not found', 404)
+        room = room_doc.to_dict() or {}
+        if room.get('lecturerId') != uid:
+            return error_response('You can only activate your own class', 403)
+        if room.get('status') in ('live', 'ended'):
+            return error_response('This class can no longer be activated', 409)
+
+        ticket = secrets.token_urlsafe(32)
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=PHONE_ACTIVATION_TTL_SECONDS)
+        room_ref.update({
+            'status': 'waiting_for_location',
+            'phoneActivationTokenHash': hashlib.sha256(ticket.encode('utf-8')).hexdigest(),
+            'phoneActivationExpiresAt': expires_at,
+            'updatedAt': now_timestamp(),
+        })
+        try:
+            get_realtime_db().child(f'rooms/{room_id}').update({
+                'status': 'waiting_for_location', 'isLive': False, 'updatedAt': now_timestamp(),
+            })
+        except Exception:
+            logger.exception('Could not mirror waiting-for-location state for room %s', room_id)
+
+        return success_response(data={
+            'ticket': ticket,
+            'roomCode': str(room.get('code') or '').upper(),
+            'expiresAt': expires_at.isoformat(),
+        }, message='Waiting for the lecturer phone location')
+    except Exception as e:
+        return safe_error(e, 'Could not prepare phone location activation')
+
+
+# ── POST /api/rooms/<room_id>/activate-phone-location ─────
+@rooms_bp.route('/<room_id>/activate-phone-location', methods=['POST'])
+@require_lecturer
+def activate_phone_location(room_id):
+    """Validate ownership, room code, expiry and one-time ticket before storing phone GPS."""
+    try:
+        uid = request.current_user['uid']
+        payload = request.get_json(silent=True) or {}
+        code = str(payload.get('code') or '').strip().upper()
+        ticket = str(payload.get('ticket') or '')
+        try:
+            lat = float(payload.get('lat'))
+            lng = float(payload.get('lng'))
+            accuracy = float(payload.get('accuracy'))
+        except (TypeError, ValueError):
+            return error_response('A valid phone GPS location is required', 400)
+        if not re.fullmatch(r'[A-Z0-9]{6}', code) or not ticket or len(ticket) > 256:
+            return error_response('The activation link is invalid or expired', 400)
+        if not all(math.isfinite(value) for value in (lat, lng, accuracy)) or not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
+            return error_response('The phone GPS coordinates are invalid', 400)
+        if accuracy < 0 or accuracy > PHONE_LOCATION_MAX_ACCURACY_METERS:
+            return error_response('GPS accuracy is too low. Enable precise location and try again.', 400)
+
+        db = get_firestore()
+        room_ref = db.collection('rooms').document(room_id)
+        ticket_hash = hashlib.sha256(ticket.encode('utf-8')).hexdigest()
+        captured_at = datetime.now(timezone.utc)
+        location = {'lat': lat, 'lng': lng, 'accuracy': accuracy, 'capturedAt': captured_at}
+
+        @fb_firestore.transactional
+        def commit_activation(transaction):
+            snapshot = transaction.get(room_ref)
+            if not snapshot.exists:
+                return 'not_found'
+            room = snapshot.to_dict() or {}
+            if room.get('lecturerId') != uid:
+                return 'forbidden'
+            if str(room.get('code') or '').upper() != code:
+                return 'code_mismatch'
+            if room.get('status') != 'waiting_for_location':
+                return 'not_waiting'
+            expected_hash = str(room.get('phoneActivationTokenHash') or '')
+            if not expected_hash or not hmac.compare_digest(expected_hash, ticket_hash):
+                return 'invalid_ticket'
+            expiry = room.get('phoneActivationExpiresAt')
+            try:
+                expiry_ts = expiry.timestamp()
+            except (AttributeError, TypeError, ValueError):
+                return 'expired'
+            if expiry_ts <= captured_at.timestamp():
+                return 'expired'
+            transaction.update(room_ref, {
+                'status': 'active',
+                'roomLat': lat,
+                'roomLng': lng,
+                'roomLocationCapturedAt': captured_at,
+                'roomLocationAccuracy': accuracy,
+                'lecturerLocation': location,
+                'activationSource': 'phone',
+                'activatedAt': captured_at,
+                'phoneActivationTokenHash': None,
+                'phoneActivationExpiresAt': None,
+                'updatedAt': now_timestamp(),
+            })
+            return 'ok'
+
+        result = commit_activation(db.transaction())
+        status_by_result = {
+            'not_found': (404, 'Room not found'),
+            'forbidden': (403, 'You can only activate your own class'),
+            'code_mismatch': (400, 'The room code does not match this activation request'),
+            'not_waiting': (409, 'This class is no longer waiting for a phone location'),
+            'invalid_ticket': (403, 'This activation link has already been used or is invalid'),
+            'expired': (410, 'This activation link has expired. Request a fresh QR code on the laptop.'),
+        }
+        if result != 'ok':
+            status, message = status_by_result.get(result, (409, 'Could not activate this class'))
+            return error_response(message, status)
+
+        try:
+            get_realtime_db().child(f'rooms/{room_id}').update({
+                'status': 'active', 'isLive': False, 'roomLat': lat, 'roomLng': lng,
+                'roomLocationAccuracy': accuracy,
+                'lecturerLocation': {'lat': lat, 'lng': lng, 'accuracy': accuracy},
+                'updatedAt': now_timestamp(),
+            })
+        except Exception:
+            logger.exception('Could not mirror phone location for room %s', room_id)
+        return success_response(data={'roomId': room_id, 'roomCode': code, 'status': 'active'},
+                                message='Phone location confirmed')
+    except Exception as e:
+        return safe_error(e, 'Could not save phone location')
+
+
 # ── POST /api/rooms/<room_id>/start ───────────────────────
 @rooms_bp.route('/<room_id>/start', methods=['POST'])
 @require_lecturer
@@ -510,8 +651,10 @@ def start_broadcast(room_id):
                 'You can only start your own rooms', 403
             )
 
-        if room['status'] == 'live':
+        if room.get('status') == 'live':
             return error_response('Room is already live', 400)
+        if room.get('status') != 'active' or not isinstance(room.get('roomLat'), (int, float)) or not isinstance(room.get('roomLng'), (int, float)):
+            return error_response('Confirm this class location from the lecturer phone before going live', 409)
 
         # Update Firestore
         room_ref.update({
@@ -521,6 +664,12 @@ def start_broadcast(room_id):
             'chatOpen': room.get('chatOpen', True),
             'geofenceRadiusKm': _safe_radius(room.get('geofenceRadiusKm')),
             'startedAt': now_timestamp(),
+            'startTime': now_timestamp(),
+            'lastHeartbeat': now_timestamp(),
+            'lastStudentAt': now_timestamp(),
+            'studentCount': 0,
+            'peakStudents': 0,
+            'scheduleStatus': 'started' if room.get('scheduleStatus') == 'scheduled' else room.get('scheduleStatus'),
             'updatedAt': now_timestamp(),
         })
 
@@ -530,6 +679,7 @@ def start_broadcast(room_id):
             'status':    'live',
             'chatOpen': room.get('chatOpen', True),
             'startedAt': now_timestamp(),
+            'startTime': now_timestamp(),
         })
 
         notification_outcome = _notify_students_live(

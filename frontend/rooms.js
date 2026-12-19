@@ -171,63 +171,16 @@ var RoomsModule = {
     return this.callApi('/' + encodeURIComponent(roomId) + '/controls', 'POST', controls || {});
   },
 
-  startBroadcast: async function(roomId) {
-    // If this class was scheduled, mark the schedule as used
-    var scheduledNow = false;
-    try {
-      var pre = await db.collection(Collections.ROOMS).doc(roomId).get();
-      scheduledNow = !!(pre.exists && pre.data().scheduleStatus === 'scheduled');
-    } catch (e) {}
-    await db.collection(Collections.ROOMS).doc(roomId).update({
-      status:    'live',
-      startedAt: serverTimestamp(),
-      startTime: serverTimestamp(), // Added for compatibility with live-now.js
-      updatedAt: serverTimestamp(),
-      // Ghost-room guard: the server ends the class if these stop updating
-      lastHeartbeat: serverTimestamp(),
-      lastStudentAt: serverTimestamp(),
-      studentCount:  0,
-      peakStudents:  0,
-      endReason:     null,
-      scheduleStatus: scheduledNow ? 'started' : firebase.firestore.FieldValue.delete(),
-    });
-    await rtdb.ref(RTPaths.room(roomId)).update({
-      isLive:    true,
-      startedAt: rtdbTimestamp(),
-    });
+  beginPhoneActivation: async function(roomId) {
+    return this.callApi('/' + encodeURIComponent(roomId) + '/phone-activation', 'POST', {});
+  },
 
-    // Notify students after the live state is committed. This stays in the
-    // background so fan-out latency cannot delay the lecturer's class start.
-    var notifyLiveInBackground = async function() {
-      var fb = window.LectureCastFirebase;
-      var u  = fb && fb.auth && fb.auth.currentUser;
-      if (!u) throw new Error('Lecturer session is unavailable for notification request.');
-      var token = await u.getIdToken();
-      var notifyResponse, notifyResult = {};
-      for (var attempt = 0; attempt < 2; attempt++) {
-        try {
-          notifyResponse = await fetch('/api/rooms/' + encodeURIComponent(roomId) + '/notify-live', {
-            method: 'POST',
-            headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
-          });
-          notifyResult = await notifyResponse.json().catch(function() { return {}; });
-          if (notifyResponse.ok && notifyResult.success !== false &&
-              !(notifyResult.data && notifyResult.data.complete === false)) break;
-          if (notifyResponse.status < 500 ||
-              (notifyResult.data && notifyResult.data.no_active_tokens > 0) || attempt === 1) break;
-        } catch (requestError) {
-          if (attempt === 1) throw requestError;
-        }
-      }
-      if (!notifyResponse || !notifyResponse.ok || notifyResult.success === false ||
-          (notifyResult.data && notifyResult.data.complete === false)) {
-        throw new Error(notifyResult.message || 'Live notifications were incomplete.');
-      }
-    };
-    notifyLiveInBackground().catch(function(e) {
-      console.warn('[Rooms] Class is live, but live notification processing failed:', e);
-      if (window.Toast && Toast.warning) Toast.warning('Class is live, but student notifications could not be confirmed.');
-    });
+  activatePhoneLocation: async function(roomId, location) {
+    return this.callApi('/' + encodeURIComponent(roomId) + '/activate-phone-location', 'POST', location || {});
+  },
+
+  startBroadcast: async function(roomId) {
+    return this.callApi('/' + encodeURIComponent(roomId) + '/start', 'POST', {});
   },
 
   // ── STOP BROADCAST ────────────────────────────────────────

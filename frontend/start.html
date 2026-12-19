@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b7186">
+  <title>Confirm class location — LectureCast</title>
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="main.css">
+  <style>
+    body{min-height:100vh;display:grid;place-items:center;padding:24px;background:#f5fafb}
+    .start-card{width:min(100%,460px);padding:30px;border:1px solid #dce9ec;border-radius:22px;background:#fff;box-shadow:0 18px 48px rgba(18,65,78,.12);text-align:center}
+    .start-mark{width:64px;height:64px;margin:0 auto 18px;border-radius:18px}
+    .start-code{font-size:1.05rem;font-weight:800;letter-spacing:.16em;color:#0b7186;margin:18px 0 8px}
+    .start-status{color:#53666b;line-height:1.55;min-height:2.8em}
+    .start-course{color:#1b3035;font-weight:700;margin:0 0 18px}
+  </style>
+</head>
+<body>
+  <main class="start-card">
+    <img class="start-mark" src="icons/icon-192.png" alt="LectureCast">
+    <h1 style="margin:0 0 8px">Confirm class location</h1>
+    <div class="start-code" id="startCode">------</div>
+    <p class="start-course" id="startCourse"></p>
+    <p class="start-status" id="startStatus" role="status" aria-live="polite">Checking your sign-in…</p>
+    <button class="btn btn-primary btn-full btn-lg" id="activateLocationBtn" type="button" hidden>Use this phone’s GPS</button>
+  </main>
+  <script src="firebase-config.js"></script>
+  <script src="location-service.js"></script>
+  <script src="rooms.js"></script>
+  <script>
+    (function () {
+      var match = window.location.pathname.match(/\/start\/([A-Za-z0-9]{6})\/?$/);
+      var params = new URLSearchParams(window.location.search);
+      var code = String(params.get('code') || (match && match[1]) || '').trim().toUpperCase();
+      var ticket = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('ticket') || '';
+      var status = document.getElementById('startStatus');
+      var button = document.getElementById('activateLocationBtn');
+      var room = null;
+      var user = null;
+      document.getElementById('startCode').textContent = code || '------';
+
+      function setStatus(message, isError) {
+        status.textContent = message;
+        status.style.color = isError ? '#b42318' : '';
+      }
+      function login() {
+        var returnTo = window.location.pathname + window.location.search + window.location.hash;
+        window.location.replace('/login.html?returnTo=' + encodeURIComponent(returnTo));
+      }
+
+      if (!/^[A-Z0-9]{6}$/.test(code) || !ticket) {
+        setStatus('This activation link is incomplete or expired. Return to the laptop and request a fresh QR code.', true);
+        return;
+      }
+
+      window.LectureCastFirebase.auth.onAuthStateChanged(async function (currentUser) {
+        if (!currentUser) { login(); return; }
+        user = currentUser;
+        try {
+          var profileSnap = await window.LectureCastFirebase.db.collection(window.LectureCastFirebase.Collections.USERS).doc(user.uid).get();
+          var profile = profileSnap.exists ? profileSnap.data() : null;
+          if (!profile || profile.role !== 'lecturer') {
+            setStatus('Sign in on this phone with the lecturer account that started the class.', true);
+            return;
+          }
+          room = await window.RoomsModule.findRoomByCode(code);
+          if (!room || String(room.code || '').toUpperCase() !== code || room.lecturerId !== user.uid) {
+            setStatus('This QR code does not belong to your account or the class is no longer available.', true);
+            return;
+          }
+          document.getElementById('startCourse').textContent = (room.courseCode || '') + (room.courseTitle ? ' · ' + room.courseTitle : '');
+          setStatus('Allow location access, then confirm the class location from this phone.');
+          button.hidden = false;
+        } catch (error) {
+          console.error('[Phone activation] Setup failed:', error);
+          setStatus('Could not verify this class. Check your connection and try again.', true);
+        }
+      });
+
+      button.addEventListener('click', async function () {
+        if (!room || !user || !window.LocationService) return;
+        button.disabled = true;
+        button.textContent = 'Getting precise GPS…';
+        setStatus('Requesting a fresh location from this phone…');
+        try {
+          var location = await window.LocationService.getCurrentLocation();
+          if (typeof location.accuracy !== 'number' || !isFinite(location.accuracy) || location.accuracy > window.LocationService.MAX_ACCURACY_METERS) {
+            throw new Error('GPS accuracy is too low (' + Math.round(location.accuracy || 0) + 'm). Turn on precise location and retry in an open area.');
+          }
+          await window.RoomsModule.activatePhoneLocation(room.id, {
+            code: code,
+            ticket: ticket,
+            lat: location.lat,
+            lng: location.lng,
+            accuracy: location.accuracy
+          });
+          setStatus('Location confirmed. Your laptop is starting the live class; you can return to it now.');
+          button.textContent = 'Location confirmed';
+          button.disabled = true;
+        } catch (error) {
+          console.error('[Phone activation] Location update failed:', error);
+          setStatus(error && error.message ? error.message : 'Could not confirm location. Check GPS and try again.', true);
+          button.disabled = false;
+          button.textContent = 'Try again';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -16,6 +16,14 @@
       "dest": "backend/index.py"
     },
     {
+      "src": "/join/([A-Za-z0-9]{6})/?",
+      "dest": "backend/index.py"
+    },
+    {
+      "src": "/start/([A-Za-z0-9]{6})/?",
+      "dest": "frontend/start.html?code=$1"
+    },
+    {
       "src": "/(.*)",
       "dest": "frontend/$1"
     }

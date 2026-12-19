@@ -98,9 +98,10 @@ var AuthModule = {
 
       Toast.success('Welcome back!');
       setTimeout(function() {
-        window.location.href = role === 'lecturer'
+        var defaultUrl = role === 'lecturer'
           ? 'lecturer-dashboard.html'
           : 'student-dashboard.html';
+        window.location.href = window.AuthRedirect ? AuthRedirect.take(defaultUrl) : defaultUrl;
       }, 600);
     } catch(err) {
       setLoading(btn, false);
@@ -134,13 +135,17 @@ var AuthModule = {
 
     if (AuthModule._profileComplete(data)) {
       sessionStorage.setItem('lc_demo_user', JSON.stringify(data));
-      window.location.href = data.role === 'lecturer' ? 'lecturer-dashboard.html' : 'student-dashboard.html';
+      var defaultUrl = data.role === 'lecturer' ? 'lecturer-dashboard.html' : 'student-dashboard.html';
+      window.location.href = window.AuthRedirect ? AuthRedirect.take(defaultUrl) : defaultUrl;
       return;
     }
 
     // New (or unfinished) Google account: ask for role, name and school details
     if (page === 'signup') SignupModule.startGoogleMode(user, data);
-    else window.location.href = 'signup.html?google=1';
+    else {
+      var returnTo = window.AuthRedirect && AuthRedirect.get();
+      window.location.href = '/signup.html?google=1' + (returnTo ? '&returnTo=' + encodeURIComponent(returnTo) : '');
+    }
   },
 
   _googleFlow: async function(btnId, page) {
@@ -516,9 +521,10 @@ var SignupModule = {
 
       Toast.success('Account created! Welcome to LectureCast 🎉');
       setTimeout(function() {
-        window.location.href = SignupModule.data.role === 'lecturer'
+        var defaultUrl = SignupModule.data.role === 'lecturer'
           ? 'lecturer-dashboard.html'
           : 'student-dashboard.html';
+        window.location.href = window.AuthRedirect ? AuthRedirect.take(defaultUrl) : defaultUrl;
       }, 800);
     } catch(err) {
       setLoading(btn, false);
@@ -575,6 +581,13 @@ window.signOut       = signOut;
 
 // ── Auto-init signup page ─────────────────────────────────────
 document.addEventListener('DOMContentLoaded', function() {
+  var returnTo = window.AuthRedirect && AuthRedirect.get();
+  if (returnTo) {
+    var signupLink = document.querySelector('a[href="signup.html"]');
+    var loginLink = document.querySelector('a[href="login.html"]');
+    if (signupLink) signupLink.href = '/signup.html?returnTo=' + encodeURIComponent(returnTo);
+    if (loginLink) loginLink.href = '/login.html?returnTo=' + encodeURIComponent(returnTo);
+  }
   if (document.getElementById('step1')) {
     SignupModule.init();
   }
