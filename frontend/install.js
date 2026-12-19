@@ -1,7 +1,7 @@
 /* LectureCast install button.
    Android/Chrome: shows an "Install app" button that opens the install prompt.
    iPhone/Safari: shows steps for Share > Add to Home Screen.
-   Hidden when the app is already installed. */
+   Profile keeps an installed-state action so the user can confirm installation. */
 (function () {
   'use strict';
 
@@ -24,28 +24,51 @@
     return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
   }
 
+  function runNativePrompt(installEvent) {
+    if (!installEvent) return Promise.resolve({ outcome: 'unavailable' });
+    deferred = null;
+    var promptResult;
+    try {
+      // Call prompt synchronously from the tap handler; some Chrome versions
+      // return undefined here, so do not assume prompt() itself is thenable.
+      promptResult = installEvent.prompt();
+    } catch (error) {
+      deferred = installEvent;
+      return Promise.reject(error);
+    }
+    return Promise.resolve(promptResult).then(function () {
+      return installEvent.userChoice;
+    }).then(function (choice) {
+      if (choice && choice.outcome === 'dismissed') {
+        try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+      }
+      hide();
+      return choice || { outcome: 'unknown' };
+    });
+  }
+
   function installFromProfile() {
     if (installed()) {
       if (window.Toast) Toast.info('LectureCast is already installed on this device.');
       return Promise.resolve({ outcome: 'installed' });
     }
     if (deferred) {
-      var installEvent = deferred;
-      deferred = null;
-      return installEvent.prompt().then(function () { return installEvent.userChoice; }).then(function (choice) {
-        hide();
-        return choice;
-      });
+      return runNativePrompt(deferred);
     }
     var ua = navigator.userAgent || '';
-    var instructions = isIOS()
-      ? 'In Safari, tap Share, then choose “Add to Home Screen”.'
-      : (/android/i.test(ua)
-          ? 'In Chrome, open the browser menu and choose “Install app” or “Add to Home screen”.'
-          : 'Open your browser menu and choose “Install LectureCast” or “Install this site as an app”, if available.');
-    if (window.Toast) Toast.info(instructions, 6000);
-    else window.alert(instructions);
-    return Promise.resolve({ outcome: 'instructions' });
+    if (isIOS()) {
+      var instructions = 'In Safari, tap Share, then choose “Add to Home Screen”.';
+      if (window.Toast) Toast.info(instructions, 6000); else window.alert(instructions);
+      return Promise.resolve({ outcome: 'instructions' });
+    }
+    if (/android/i.test(ua)) {
+      var message = 'Chrome has not made its install prompt available on this page yet. Please try again shortly.';
+      if (window.Toast) Toast.info(message, 6000); else window.alert(message);
+      return Promise.resolve({ outcome: 'unavailable' });
+    }
+    var desktopMessage = 'This browser has not made its native install prompt available yet.';
+    if (window.Toast) Toast.info(desktopMessage, 6000); else window.alert(desktopMessage);
+    return Promise.resolve({ outcome: 'unavailable' });
   }
 
   function style() {
@@ -92,9 +115,10 @@
     event.preventDefault();
     deferred = event;
     show('Open it like a normal app from your home screen.', 'Install', function () {
-      if (!deferred) return;
-      deferred.prompt();
-      deferred.userChoice.then(function () { deferred = null; hide(); });
+      runNativePrompt(deferred).catch(function (error) {
+        console.warn('[Install] Native install prompt failed:', error);
+        if (window.Toast) Toast.error('Chrome could not open the install prompt. Please try again.');
+      });
     });
   });
 
@@ -113,7 +137,7 @@
     isInstalled: installed,
     installFromProfile: installFromProfile,
     prompt: function () {
-      if (deferred) { deferred.prompt(); return deferred.userChoice; }
+      if (deferred) return runNativePrompt(deferred);
       return Promise.resolve(null);
     }
   };

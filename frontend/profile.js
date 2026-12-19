@@ -112,16 +112,21 @@ var ProfileScreen = {
     }
 
     var installRow = document.getElementById('installAppRow');
-    if (installRow && window.LectureCastInstall && LectureCastInstall.isInstalled()) {
-      installRow.hidden = true;
-    }
+    var installLabel = document.getElementById('installAppLabel');
+    var refreshInstallLabel = function() {
+      var alreadyInstalled = !!(window.LectureCastInstall && LectureCastInstall.isInstalled());
+      if (installLabel) installLabel.textContent = alreadyInstalled ? 'LectureCast is installed' : 'Install LectureCast';
+      if (installRow) installRow.setAttribute('aria-label', alreadyInstalled ? 'LectureCast is already installed on this device' : 'Install LectureCast');
+    };
+    refreshInstallLabel();
+    window.addEventListener('appinstalled', refreshInstallLabel);
     if (installRow) installRow.addEventListener('click', function() {
       if (window.LectureCastInstall && LectureCastInstall.installFromProfile) {
         LectureCastInstall.installFromProfile().catch(function() {
-          if (window.Toast) Toast.error('Could not open the install option. Try your browser menu.');
+          if (window.Toast) Toast.error('Chrome could not open the native install prompt. Please try again.');
         });
       } else if (window.Toast) {
-        Toast.info('Open your browser menu and choose “Install app” or “Add to Home screen”.');
+        Toast.error('The install prompt is not ready on this page. Refresh and try again.');
       }
     });
 
