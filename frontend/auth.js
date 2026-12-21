@@ -26,6 +26,8 @@ function friendlyError(code) {
     'auth/popup-closed-by-user':  'Sign-in was cancelled.',
     'auth/invalid-credential':    'We could not sign you in. Check your email and password, or create an account if you are new to LectureCast.',
     'lecturecast/profile-missing':'Your sign-in worked, but your LectureCast profile is missing. Please finish account setup or contact your university’s LectureCast administrator.',
+    'permission-denied':          'Your sign-in worked, but Firebase did not allow LectureCast to save your profile. Check the Firestore user-profile rules, then retry account setup.',
+    'firestore/permission-denied':'Your sign-in worked, but Firebase did not allow LectureCast to save your profile. Check the Firestore user-profile rules, then retry account setup.',
     'auth/unauthorized-domain':   'Google sign-in is not available here yet. Please use email and password, or contact your university’s LectureCast administrator.',
     'auth/operation-not-allowed': 'Google sign-in is temporarily unavailable. Please use email and password instead.',
     'auth/popup-blocked':         'Your browser blocked the Google window. Allow pop-ups for this site and try again.',
@@ -81,13 +83,11 @@ var AuthModule = {
     try {
       var cred = await auth.signInWithEmailAndPassword(email, password);
       var snap = await db.collection(Collections.USERS).doc(cred.user.uid).get();
-      if (!snap.exists) {
-        await auth.signOut();
+      if (!snap.exists || !AuthModule._profileComplete(snap.data())) {
         sessionStorage.removeItem('lc_demo_user');
         localStorage.removeItem('lc_cached_profile');
-        var missingProfile = new Error('LectureCast profile missing after authentication.');
-        missingProfile.code = 'lecturecast/profile-missing';
-        throw missingProfile;
+        window.location.href = '/signup.html?resume=1';
+        return;
       }
       var role = snap.data().role;
 
@@ -191,6 +191,7 @@ var SignupModule = {
   },
   currentStep: 1,
   googleUser: null,
+  _authUser: null,
   _existingProfile: null,
   _initialized: false,
 
@@ -233,6 +234,20 @@ var SignupModule = {
       });
     }
 
+    // Resume a Firebase Auth account that exists without a complete Firestore profile.
+    if (new URLSearchParams(window.location.search).get('resume') === '1') {
+      var resumeOff = auth.onAuthStateChanged(function(u) {
+        resumeOff();
+        if (!u) return;
+        db.collection(Collections.USERS).doc(u.uid).get().then(function(snap) {
+          self.startResumeMode(u, snap.exists ? snap.data() : null);
+        }).catch(function(err) {
+          console.error('[Signup] Could not load profile for recovery:', err.code, err.message);
+          self.startResumeMode(u, null);
+        });
+      });
+    }
+
     // Password strength
     var pwEl = document.getElementById('signupPassword');
     if (pwEl) {
@@ -265,6 +280,7 @@ var SignupModule = {
   /** Google has verified the person. We only still need role, name, matric/staff ID and school. */
   startGoogleMode: function(user, existing) {
     this.googleUser = user;
+    this._authUser = user;
     this._existingProfile = existing;
     this.data.email = user.email || '';
 
@@ -298,6 +314,31 @@ var SignupModule = {
     try { sessionStorage.removeItem('lc_signup_role'); } catch(e) {}
   },
 
+  /** Keep an existing authenticated account signed in while its profile is completed. */
+  startResumeMode: function(user, existing) {
+    this._authUser = user;
+    this._existingProfile = existing;
+    this.data.email = user.email || '';
+    this._applyRole((existing && existing.role) || 'student');
+    var nameEl = document.getElementById('signupFullName');
+    if (nameEl && !nameEl.value) nameEl.value = (existing && existing.fullName) || user.displayName || '';
+    ['signupEmail', 'signupPassword', 'signupConfirmPassword'].forEach(function(id) {
+      var el = document.getElementById(id);
+      var group = el && el.closest('.form-group');
+      if (group) group.classList.add('hidden');
+    });
+    ['googleSignupBtn', 'googleDivider'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    });
+    var note = document.getElementById('googleNote');
+    if (note) {
+      note.textContent = 'Your sign-in is already created. Finish your LectureCast profile below; you do not need to create the sign-in again.';
+      note.classList.remove('hidden');
+    }
+    this._goToStep(1);
+  },
+
   _updateStrength: function(password) {
     var container = document.getElementById('passwordStrength');
     if (!container) return;
@@ -324,7 +365,7 @@ var SignupModule = {
     var btn = document.getElementById('step1Next');
     if (!btn) return;
     btn.addEventListener('click', function() {
-      if (self.googleUser) {
+      if (self._authUser || self.googleUser) {
         var r = document.querySelector('input[name="role"]:checked');
         self._applyRole(r ? r.value : 'student');
         self._goToStep(2);
@@ -453,17 +494,22 @@ var SignupModule = {
       if (permissionRequest) {
         try { notificationPermission = await permissionRequest; } catch (permissionError) { notificationPermission = 'denied'; }
       }
-      var uid, email;
-      if (this.googleUser) {
-        uid   = this.googleUser.uid;
-        email = this.googleUser.email || this.data.email;
-        try { await this.googleUser.updateProfile({ displayName: this.data.fullName }); } catch(e) {}
+      var uid, email, authUser = this._authUser || this.googleUser;
+      if (!authUser && auth.currentUser && String(auth.currentUser.email || '').trim().toLowerCase() === String(this.data.email || '').trim().toLowerCase()) {
+        authUser = auth.currentUser;
+        this._authUser = authUser;
+      }
+      if (authUser) {
+        uid   = authUser.uid;
+        email = authUser.email || this.data.email;
+        try { await authUser.updateProfile({ displayName: this.data.fullName }); } catch(e) {}
       } else {
         // Create Firebase Auth account
         var cred = await auth.createUserWithEmailAndPassword(this.data.email, this.data.password);
         await cred.user.updateProfile({ displayName: this.data.fullName });
+        authUser = this._authUser = cred.user;
         uid   = cred.user.uid;
-        email = this.data.email;
+        email = cred.user.email || this.data.email;
       }
 
       // Build profile object
@@ -478,8 +524,8 @@ var SignupModule = {
         faculty:    this.data.faculty,
         department: this.data.department,
         createdAt:  serverTimestamp(),
-        provider:   this.googleUser ? 'google' : 'email',
-        photoURL:   this.googleUser ? (this.googleUser.photoURL || '') : '',
+        provider:   authUser && (authUser.providerData || []).some(function(p) { return p.providerId === 'google.com'; }) ? 'google' : 'email',
+        photoURL:   authUser && authUser.photoURL ? authUser.photoURL : '',
         optionalNotificationsOptIn: wantsNotifications && notificationPermission === 'granted',
         preferences: {
           darkMode: false, screenAwake: true,
@@ -491,10 +537,10 @@ var SignupModule = {
       // Institutional university addresses are trusted for initial lecturer access.
       // Public domains such as gmail.com remain pending manual review. Existing
       // Google profiles are never reset here.
-      if (this.data.role === 'lecturer' && !(this.googleUser && this._existingProfile)) {
+      if (this.data.role === 'lecturer' && !this._existingProfile) {
         var lecturerEmail = String(email || '').trim().toLowerCase();
         var lecturerDomain = lecturerEmail.split('@').pop();
-        var trustedInstitutionalEmail = lecturerDomain && lecturerDomain.endsWith('.edu.ng');
+        var trustedInstitutionalEmail = !!(lecturerDomain && lecturerDomain.endsWith('.edu.ng') && authUser && authUser.emailVerified === true);
         profile.lecturerApproved = !!trustedInstitutionalEmail;
         profile.lecturerStatus = trustedInstitutionalEmail ? 'approved' : 'pending';
         if (trustedInstitutionalEmail) {
@@ -509,7 +555,7 @@ var SignupModule = {
       }
 
       // Save to Firestore
-      await db.collection(Collections.USERS).doc(uid).set(profile, { merge: !!this.googleUser });
+      await db.collection(Collections.USERS).doc(uid).set(profile, { merge: !!this._existingProfile });
 
       if (wantsNotifications && notificationPermission === 'granted' && window.LectureCastNotifications) {
         try { await window.LectureCastNotifications.enablePush(true); } catch (pushError) { console.warn('[Signup] Push setup skipped:', pushError.message); }
@@ -519,7 +565,24 @@ var SignupModule = {
       var fresh = await db.collection(Collections.USERS).doc(uid).get();
       sessionStorage.setItem('lc_demo_user', JSON.stringify(fresh.exists ? fresh.data() : profile));
 
-      Toast.success('Account created! Welcome to LectureCast 🎉');
+      var verificationNeeded = this.data.role === 'lecturer'
+        && String(email || '').trim().toLowerCase().endsWith('.edu.ng')
+        && authUser && authUser.emailVerified !== true;
+      var verificationSent = false;
+      if (verificationNeeded && typeof authUser.sendEmailVerification === 'function') {
+        try {
+          await authUser.sendEmailVerification();
+          verificationSent = true;
+        } catch (verificationError) {
+          console.warn('[Signup] Email verification could not be sent:', verificationError.code, verificationError.message);
+        }
+      }
+
+      if (verificationSent) {
+        Toast.info('Profile created. Verify your institutional email, then sign in again to unlock lecturer access.');
+      } else {
+        Toast.success('Account created! Welcome to LectureCast');
+      }
       setTimeout(function() {
         var defaultUrl = SignupModule.data.role === 'lecturer'
           ? 'lecturer-dashboard.html'

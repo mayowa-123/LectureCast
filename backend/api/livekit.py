@@ -112,7 +112,10 @@ def create_token():
     # ── Decide what this person may do ───────────────────────
     if room.get('lecturerId') == uid:
         status = user.get('lecturerStatus')
-        trusted = trusted_lecturer_email(user.get('email') or decoded.get('email'))
+        trusted = trusted_lecturer_email(
+            user.get('email') or decoded.get('email'),
+            email_verified=decoded.get('email_verified') is True,
+        )
         if status in ('rejected', 'revoked'):
             return _err('not_approved', 'Your lecturer account is not approved.', 403)
         if trusted and user.get('lecturerApproved') is not True:

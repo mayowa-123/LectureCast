@@ -114,7 +114,10 @@ def require_lecturer(f):
             # time they use a lecturer-only server feature. Deliberate admin
             # rejection/revocation still takes precedence.
             status = profile.get('lecturerStatus')
-            trusted = trusted_lecturer_email(profile.get('email') or user.get('email'))
+            trusted = trusted_lecturer_email(
+                profile.get('email') or user.get('email'),
+                email_verified=user.get('email_verified') is True,
+            )
             if status in ('rejected', 'revoked'):
                 return error_response('Your lecturer account is not approved', 403)
             if trusted and profile.get('lecturerApproved') is not True:

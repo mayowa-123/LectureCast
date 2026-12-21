@@ -725,10 +725,14 @@ var AccountGate = {
     if (p.suspended === true) return 'suspended';
     var email = String(p.email || '').trim().toLowerCase();
     var domain = email.indexOf('@') !== -1 ? email.split('@').pop() : '';
-    var trustedInstitutionalEmail = domain.endsWith('.edu.ng');
-    // Institutional accounts are auto-approved. An explicit rejection or
-    // revocation by an administrator still overrides the domain rule.
-    if (p.role === 'lecturer' && trustedInstitutionalEmail &&
+    var firebaseAuthUser = window.LectureCastFirebase && window.LectureCastFirebase.auth
+      ? window.LectureCastFirebase.auth.currentUser : null;
+    var verifiedEmail = String(firebaseAuthUser && firebaseAuthUser.email || '').trim().toLowerCase();
+    var trustedInstitutionalEmail = !!(firebaseAuthUser && firebaseAuthUser.emailVerified === true
+      && verifiedEmail === email && domain.endsWith('.edu.ng'));
+    // A verified institutional sign-in is auto-approved. An explicit rejection
+    // or revocation by an administrator still overrides the domain rule.
+    if (p.role === 'lecturer' && (p.lecturerApproved === true || trustedInstitutionalEmail) &&
         p.lecturerStatus !== 'rejected' && p.lecturerStatus !== 'revoked') return null;
     if (p.role === 'lecturer' && p.lecturerApproved === false &&
         this._lecturerPages.indexOf(this._page()) !== -1) {
@@ -760,7 +764,7 @@ var AccountGate = {
               cacheProfile(data);
               var why = self._blocked(data);
               if (!why) {
-                if (document.getElementById('lcGate')) window.location.reload();
+                self._hide();
               } else {
                 self._show(why, data);
                 if (manual && window.Toast && Toast.show) Toast.show('Still waiting for approval', 'info');
@@ -788,7 +792,7 @@ var AccountGate = {
       suspended: 'Account suspended'
     };
     var texts = {
-      pending:   'We check every lecturer before they can create and broadcast classes. You will be able to continue as soon as you are approved.',
+      pending:   'If you signed up with an .edu.ng address, verify that email and sign in again for automatic access. Other lecturer accounts wait for administrator approval.',
       rejected:  'Your request to be a lecturer was not approved.',
       revoked:   'Your lecturer access has been removed.',
       suspended: 'This account has been suspended.'
