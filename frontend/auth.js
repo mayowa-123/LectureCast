@@ -35,7 +35,9 @@ function friendlyError(code) {
     'auth/account-exists-with-different-credential': 'An account with this email already exists. Sign in with your email and password instead.',
     'auth/web-storage-unsupported':'Your browser is blocking storage needed to sign in. Turn off private mode or try Chrome.',
   };
-  return map[code] || 'Something went wrong. Please try again.';
+  if (map[code]) return map[code];
+  if (code === 'unavailable') return 'The network is weak. Check your connection and try again.';
+  return 'Something went wrong. Please try again.' + (code ? ' (' + code + ')' : '');
 }
 
 // Google blocks sign-in inside other apps' built-in browsers (WhatsApp, Facebook, etc.)
@@ -80,9 +82,13 @@ var AuthModule = {
     setLoading(btn, true);
     if (errorBox) errorBox.classList.add('hidden');
 
+    var step = 'signing you in';
     try {
       var cred = await auth.signInWithEmailAndPassword(email, password);
+      step = 'loading your profile';
       var snap = await db.collection(Collections.USERS).doc(cred.user.uid).get();
+      // "Not found" from the offline copy does not prove the profile is missing
+      if (!snap.exists && snap.metadata && snap.metadata.fromCache) throw { code: 'unavailable' };
       if (!snap.exists || !AuthModule._profileComplete(snap.data())) {
         sessionStorage.removeItem('lc_demo_user');
         localStorage.removeItem('lc_cached_profile');
@@ -165,7 +171,7 @@ var AuthModule = {
       if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
         Toast.info('Sign-in was cancelled.');
       } else {
-        Toast.error(friendlyError(err.code));
+        Toast.error(LCExplain(err));
       }
     }
   },
@@ -490,6 +496,7 @@ var SignupModule = {
     setLoading(btn, true);
     if (errBox) errBox.classList.add('hidden');
 
+    var step = 'creating your login';
     try {
       if (permissionRequest) {
         try { notificationPermission = await permissionRequest; } catch (permissionError) { notificationPermission = 'denied'; }
@@ -505,12 +512,32 @@ var SignupModule = {
         try { await authUser.updateProfile({ displayName: this.data.fullName }); } catch(e) {}
       } else {
         // Create Firebase Auth account
-        var cred = await auth.createUserWithEmailAndPassword(this.data.email, this.data.password);
-        await cred.user.updateProfile({ displayName: this.data.fullName });
+        var cred;
+        try {
+          cred = await auth.createUserWithEmailAndPassword(this.data.email, this.data.password);
+        } catch (createError) {
+          if (createError.code !== 'auth/email-already-in-use') throw createError;
+          // An earlier attempt may have stopped halfway: continue if the password matches
+          try {
+            cred = await auth.signInWithEmailAndPassword(this.data.email, this.data.password);
+          } catch (signInError) { throw createError; }
+          var oldSnap = await db.collection(Collections.USERS).doc(cred.user.uid).get();
+          if (oldSnap.exists && AuthModule._profileComplete(oldSnap.data())) {
+            sessionStorage.setItem('lc_demo_user', JSON.stringify(oldSnap.data()));
+            window.location.href = oldSnap.data().role === 'lecturer'
+              ? 'lecturer-dashboard.html' : 'student-dashboard.html';
+            return;
+          }
+          this._existingProfile = oldSnap.exists ? oldSnap.data() : null;
+        }
         authUser = this._authUser = cred.user;
         uid   = cred.user.uid;
         email = cred.user.email || this.data.email;
+        try { await authUser.updateProfile({ displayName: this.data.fullName }); } catch(e) {}
       }
+
+      // Make sure "email verified" is up to date before the database rules check it
+      try { await authUser.reload(); await authUser.getIdToken(true); } catch(e) {}
 
       // Build profile object
       var profile = {
@@ -555,6 +582,7 @@ var SignupModule = {
       }
 
       // Save to Firestore
+      step = 'saving your profile';
       await db.collection(Collections.USERS).doc(uid).set(profile, { merge: !!this._existingProfile });
 
       if (wantsNotifications && notificationPermission === 'granted' && window.LectureCastNotifications) {
@@ -562,8 +590,13 @@ var SignupModule = {
       }
 
       // Save to sessionStorage for immediate use
-      var fresh = await db.collection(Collections.USERS).doc(uid).get();
-      sessionStorage.setItem('lc_demo_user', JSON.stringify(fresh.exists ? fresh.data() : profile));
+      // The account is already saved here, so a failed re-read must not show an error
+      var saved = profile;
+      try {
+        var fresh = await db.collection(Collections.USERS).doc(uid).get();
+        if (fresh.exists) saved = fresh.data();
+      } catch (readError) { console.warn('[Signup] Re-read skipped:', readError.code); }
+      sessionStorage.setItem('lc_demo_user', JSON.stringify(saved));
 
       var verificationNeeded = this.data.role === 'lecturer'
         && String(email || '').trim().toLowerCase().endsWith('.edu.ng')
@@ -579,7 +612,7 @@ var SignupModule = {
       }
 
       if (verificationSent) {
-        Toast.info('Profile created. Verify your institutional email, then sign in again to unlock lecturer access.');
+        Toast.info('Account created. Open the link we sent to your school email (check spam).', 6000);
       } else {
         Toast.success('Account created! Welcome to LectureCast');
       }
@@ -590,9 +623,10 @@ var SignupModule = {
         window.location.href = window.AuthRedirect ? AuthRedirect.take(defaultUrl) : defaultUrl;
       }, 800);
     } catch(err) {
+      console.error('[Signup] failed:', err.code, err.message);
       setLoading(btn, false);
       if (errBox) errBox.classList.remove('hidden');
-      if (errTxt) errTxt.textContent = friendlyError(err.code);
+      if (errTxt) { errTxt.style.whiteSpace = 'pre-line'; errTxt.textContent = LCExplain(err, step); }
     }
   },
 
@@ -631,7 +665,7 @@ var PasswordReset = {
       Toast.success('Password reset email sent. Check your inbox.');
       return true;
     } catch(err) {
-      Toast.error(friendlyError(err.code));
+      Toast.error(LCExplain(err));
       return false;
     }
   }
@@ -670,6 +704,10 @@ document.addEventListener('DOMContentLoaded', function() {
       AuthModule.handleLogin();
     });
   }
+  if (loginForm && new URLSearchParams(location.search).get('why') === 'signedout') {
+    document.getElementById('loginErrorText').textContent = 'You are not signed in on this browser. Please sign in. If you did not log out, tap "Check my app" below.';
+    document.getElementById('loginError').classList.remove('hidden');
+  }
   // Google login
   var googleBtn = document.getElementById('googleLoginBtn');
   if (googleBtn) {
@@ -692,7 +730,7 @@ document.addEventListener('DOMContentLoaded', function() {
       }
     }).catch(function(err) {
       console.error('[Google] redirect sign-in failed:', err.code, err.message);
-      Toast.error(friendlyError(err.code));
+      Toast.error(LCExplain(err));
     });
   }
 });
