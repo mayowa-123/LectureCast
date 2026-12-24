@@ -1,0 +1,190 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    function isLecturer() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'lecturer'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('lecturerApproved', false) == true;
+    }
+
+    // Fields protected from client changes after profile creation.
+    // Admin SDK writes from the LectureCast server bypass Firestore rules.
+    function adminOnlyFields() {
+      return [
+        'lecturerApproved',
+        'lecturerStatus',
+        'lecturerReviewNote',
+        'lecturerReviewedAt',
+        'lecturerReviewedBy',
+        'suspended',
+        'suspendedReason',
+        'suspendedAt'
+      ];
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // An institutional email is trusted only if Firebase confirms ownership.
+    // This accepts email addresses whose domain ends in .edu.ng.
+    function trustedEduNgEmail() {
+      let email = request.auth.token.get('email', '');
+      return signedIn()
+        && request.auth.token.get('email_verified', false) == true
+        && email.matches('^[^@]+@([A-Za-z0-9-]+\\.)+edu\\.ng$');
+    }
+
+    // A new account cannot set reviewer or suspension fields.
+    function hasNoReviewerOrSuspensionFields() {
+      return !request.resource.data.keys().hasAny([
+        'lecturerReviewedAt',
+        'lecturerReviewedBy',
+        'suspended',
+        'suspendedReason',
+        'suspendedAt'
+      ]);
+    }
+
+    // ---------- users ----------
+    // Users may create their own profile. Students cannot set lecturer fields.
+    // Verified .edu.ng lecturer accounts may be auto-approved; other lecturers
+    // may create a pending profile, but cannot approve themselves.
+    match /users/{userId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && userId == me()
+        && request.resource.data.get('email', '') == request.auth.token.get('email', '')
+        && request.resource.data.get('role', '') in ['student', 'lecturer']
+        && hasNoReviewerOrSuspensionFields()
+        && (
+          // Student profile
+          (
+            request.resource.data.get('role', '') == 'student'
+            && !request.resource.data.keys().hasAny([
+              'lecturerApproved',
+              'lecturerStatus',
+              'lecturerReviewNote'
+            ])
+          )
+
+          // Verified institutional lecturer: auto-approved
+          || (
+            request.resource.data.get('role', '') == 'lecturer'
+            && trustedEduNgEmail()
+            && request.resource.data.get('lecturerApproved', false) == true
+            && request.resource.data.get('lecturerStatus', '') == 'approved'
+            && request.resource.data.get('lecturerReviewNote', '')
+              == 'Approved automatically from institutional email domain'
+          )
+
+          // Other lecturer: profile is created, but remains pending
+          || (
+            request.resource.data.get('role', '') == 'lecturer'
+            && request.resource.data.get('lecturerApproved', false) == false
+            && request.resource.data.get('lecturerStatus', '') == 'pending'
+            && !request.resource.data.keys().hasAny(['lecturerReviewNote'])
+          )
+        );
+
+      // Users may edit their own ordinary profile details, but cannot change
+      // their role, email, UID, approval status, reviewer fields, or suspension.
+      allow update: if signedIn()
+        && userId == me()
+        && request.resource.data.get('role', null) == resource.data.get('role', null)
+        && request.resource.data.get('email', '') == resource.data.get('email', '')
+        && request.resource.data.get('uid', '') == resource.data.get('uid', '')
+        && !changedKeys().hasAny(adminOnlyFields());
+
+      allow delete: if false;
+    }
+
+    // ---------- rooms (classes) ----------
+    match /rooms/{roomId} {
+      allow read: if signedIn();
+
+      allow create: if isLecturer()
+        && request.resource.data.lecturerId == me();
+
+      // Only the lecturer who owns the room can change it,
+      // and they cannot hand it to someone else.
+      allow update: if signedIn()
+        && resource.data.lecturerId == me()
+        && request.resource.data.lecturerId == resource.data.lecturerId;
+
+      allow delete: if signedIn()
+        && resource.data.lecturerId == me();
+
+      // ---------- enrolment ----------
+      match /enrollments/{studentId} {
+        allow read: if signedIn();
+
+        allow create, update: if signedIn()
+          && (
+            studentId == me()
+            || get(/databases/$(database)/documents/rooms/$(roomId)).data.lecturerId == me()
+          );
+
+        allow delete: if false;
+      }
+    }
+
+    // ---------- attendance ----------
+    match /attendance/{recordId} {
+      // Only the student and the lecturer of that class can read the record.
+      allow read: if signedIn()
+        && (
+          resource.data.studentId == me()
+          || resource.data.lecturerId == me()
+        );
+
+      // A student may create their own open attendance record.
+      allow create: if signedIn()
+        && request.resource.data.studentId == me()
+        && request.resource.data.joinedAt == request.time
+        && request.resource.data.get('leftAt', null) == null
+        && request.resource.data.get('durationSeconds', 0) == 0
+        && get(
+          /databases/$(database)/documents/rooms/$(request.resource.data.roomId)
+        ).data.lecturerId == request.resource.data.lecturerId;
+
+      // A student may close their own record once and change only these fields.
+      allow update: if signedIn()
+        && resource.data.studentId == me()
+        && resource.data.get('leftAt', null) == null
+        && changedKeys().hasOnly(['leftAt', 'durationSeconds'])
+        && request.resource.data.durationSeconds is number
+        && request.resource.data.durationSeconds >= 0
+        && request.resource.data.durationSeconds <= 86400;
+
+      allow delete: if false;
+    }
+
+    // ---------- analytics ----------
+    match /analytics/{recordId} {
+      allow read: if signedIn()
+        && resource.data.lecturerId == me();
+
+      allow create: if isLecturer()
+        && request.resource.data.lecturerId == me();
+
+      allow update, delete: if false;
+    }
+
+    // Everything else is closed to browsers by default.
+    // The LectureCast Flask backend uses the Admin SDK, which is not
+    // restricted by these client security rules.
+  }
+}
