@@ -15,8 +15,13 @@ var ProfileScreen = {
   profile: null,
 
   init: async function() {
-    // Load fresh profile from Firestore if logged in
-    var uid = (auth.currentUser && auth.currentUser.uid) || (_currentUser && _currentUser.uid);
+    // Firebase restores the login a moment after the page opens, so wait for it
+    var user = await new Promise(function(resolve) {
+      var off = auth.onAuthStateChanged(function(u) { off(); resolve(u); });
+    });
+    var uid = (user && user.uid) || (_currentUser && _currentUser.uid);
+    if (!uid) { window.location.href = 'login.html'; return; }
+    if (_currentUser && _currentUser.uid !== uid) _currentUser = null;
     if (uid) {
       try {
         var snap = await db.collection(Collections.USERS).doc(uid).get();
@@ -31,7 +36,8 @@ var ProfileScreen = {
           sessionStorage.setItem('lc_demo_user', JSON.stringify(this.profile));
           localStorage.setItem('lc_cached_profile', JSON.stringify(this.profile));
         }
-      } catch(e) { this.profile = _currentUser; }
+      } catch(e) { this.profile = _currentUser; Toast.error(LCExplain(e, 'loading your profile')); }
+      if (!this.profile) this.profile = _currentUser;
     } else {
       this.profile = _currentUser;
     }
@@ -46,7 +52,7 @@ var ProfileScreen = {
     var p = this.profile || {};
     var s = function(id,v){ var e=document.getElementById(id); if(e) e.textContent=v; };
 
-    s('profileName',       p.fullName    || 'User');
+    s('profileName',       p.fullName    || (this.profile ? 'User' : 'Could not load profile'));
     s('profileEmail',      p.email       || '');
     var matricEl = document.getElementById('profileMatric');
     if (matricEl) {
@@ -62,7 +68,7 @@ var ProfileScreen = {
     if (badge) {
       badge.textContent = p.role === 'lecturer' ? 'Lecturer' : 'Student';
       badge.className   = 'badge ' + (p.role === 'lecturer' ? 'badge-primary' : 'badge-success');
-      badge.style.visibility = 'visible';
+      badge.style.visibility = p.role ? 'visible' : 'hidden';
     }
 
     var initials = document.getElementById('profileAvatarInitials');
