@@ -10,7 +10,7 @@ from backend.services.firebase import (
 from backend.utils.helpers import (
     success_response, error_response, safe_error,
     validate_required_fields, validate_email,
-    require_auth, now_timestamp
+    require_auth, require_lecturer, now_timestamp
 )
 
 auth_bp = Blueprint('auth', __name__)
@@ -245,3 +245,15 @@ def verify():
 
     except Exception as e:
         return safe_error(e, 'Verification failed')
+
+
+# ── POST /api/auth/lecturer-sync ──────────────────────────
+@auth_bp.route('/lecturer-sync', methods=['POST'])
+@require_lecturer
+def lecturer_sync():
+    """
+    require_lecturer approves a verified institutional lecturer who is still
+    marked pending. The app calls this so that approval is saved before the
+    lecturer creates a class (the database rules read the saved value).
+    """
+    return success_response(data={'approved': True})
