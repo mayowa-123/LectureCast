@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check my app — LectureCast</title><link rel="stylesheet" href="main.css">
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+</head><body style="padding:16px">
+<h1>Check my app</h1><div id="out" style="white-space:pre-wrap;word-break:break-word"></div>
+<p><button class="btn btn-primary btn-full" id="copy">Copy report</button></p><p><a href="login.html">Back to sign in</a></p>
+<script src="firebase-config.js"></script><script src="app.js"></script>
+<script>
+(async function () {
+  var out = document.getElementById('out');
+  function say(ok, t) { out.textContent += (ok ? '✅ ' : '❌ ') + t + '\n\n'; }
+  function limit(p) { return Promise.race([p, new Promise(function (_, no) { setTimeout(function () { no({ code: 'unavailable' }); }, 10000); })]); }
+  async function test(name, fn) { try { await limit(fn()); } catch (e) { say(false, name + ': ' + LCExplain(e)); } }
+  document.getElementById('copy').onclick = function () { navigator.clipboard.writeText(out.textContent); this.textContent = 'Copied'; };
+  var last = null; try { last = localStorage.getItem('lc_last_error'); } catch (e) {}
+  out.textContent = 'Address: ' + location.host + '\nTime: ' + new Date().toLocaleString() + '\n\n';
+  var inApp = /FBAN|FBAV|Instagram|; wv\)|WhatsApp|Snapchat|TikTok/i.test(navigator.userAgent);
+  say(!inApp, inApp ? 'Browser: you are inside another app. Open in Chrome.' : 'Browser: OK');
+  await test('Phone storage', async function () { localStorage.setItem('lc_t', '1'); localStorage.removeItem('lc_t'); say(true, 'Phone storage: OK'); });
+  say(navigator.onLine, 'Internet: ' + (navigator.onLine ? 'connected' : 'offline'));
+  await test('LectureCast server', async function () { var r = await fetch('/api/health', { cache: 'no-store' }); say(r.ok, 'LectureCast server: ' + (r.ok ? 'working' : 'error ' + r.status)); });
+  var fb = window.LectureCastFirebase;
+  await test('Login', async function () {
+    var user = await new Promise(function (ok) { var off = fb.auth.onAuthStateChanged(function (u) { setTimeout(function () { off(); }, 0); ok(u); }); });
+    if (!user) return say(false, 'Login: nobody is signed in on this browser at this address.');
+    await user.getIdToken(true);
+    say(true, 'Login: ' + user.email + (user.emailVerified ? ' (email verified)' : ' (email NOT verified)'));
+    var s = await fb.db.collection('users').doc(user.uid).get({ source: 'server' });
+    if (!s.exists) return say(false, 'Profile: the login exists but no profile is saved. ID: ' + user.uid);
+    var p = s.data(), missing = ['role', 'university', 'faculty', 'department'].filter(function (k) { return !p[k]; });
+    say(!missing.length, 'Profile: ' + (missing.length ? 'missing ' + missing.join(', ') : p.role));
+    if (p.role === 'lecturer') say(p.lecturerApproved !== false && !p.suspended, 'Lecturer access: ' + (p.lecturerStatus || 'approved'));
+  });
+  await test('Live database', function () { return new Promise(function (ok) { var ref = fb.rtdb.ref('.info/connected'); ref.on('value', function (s) { if (s.val()) { ref.off(); say(true, 'Live database: connected'); ok(); } }); }); });
+  if (window.caches) say(true, 'Saved app version: ' + ((await caches.keys()).join(', ') || 'none'));
+  out.textContent += 'Last error on this phone:\n' + (last || 'none recorded');
+})();
+</script></body></html>
