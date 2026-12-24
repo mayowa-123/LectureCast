@@ -13,6 +13,8 @@ var Toast = {
     var toast = document.createElement('div');
     toast.className   = 'toast toast-' + type;
     toast.textContent = message;
+    toast.style.whiteSpace = 'pre-line';
+    if (type === 'error') duration = Math.max(duration, 8000);
     container.appendChild(toast);
     setTimeout(function() {
       toast.style.opacity   = '0';
@@ -30,6 +32,7 @@ var Toast = {
 // Keep technical service errors in the console, but show people a useful next
 // step instead of Firebase, fetch, or authentication jargon.
 function userFriendlyError(error, fallback) {
+  if (error && window.LCExplain) return (fallback ? fallback + '\n' : '') + LCExplain(error);
   var code = String(error && error.code || '').toLowerCase();
   var raw = String(error && error.message || error || '').toLowerCase();
   if (navigator.onLine === false || /failed to fetch|network|offline|timed out|timeout|unavailable/.test(raw) || code.indexOf('network') !== -1) {
@@ -473,6 +476,9 @@ document.addEventListener('DOMContentLoaded', function() {
       var _cachedUid = null;
       try { _cachedUid = _cachedRaw ? JSON.parse(_cachedRaw).uid : null; } catch(e) {}
       // Reload the profile if nothing is cached OR the cache belongs to a different account
+      if (user) window.lcSyncLecturerApproval(user).then(function(ok) {
+        if (ok && window.AccountGate) AccountGate._hide();
+      });
       if (user && (!_cachedRaw || (_cachedUid && _cachedUid !== user.uid))) {
         try {
           var snap = await window.LectureCastFirebase.db
@@ -698,6 +704,33 @@ window.lcSweepStaleRooms = function () {
 };
 
 
+/* ── Save approval for a lecturer who has now verified a .edu.ng email ── */
+window.lcSyncLecturerApproval = async function (user) {
+  try {
+    if (!user || !/\.edu\.ng$/i.test(user.email || '')) return false;
+    var cached = null;
+    try { cached = JSON.parse(sessionStorage.getItem('lc_demo_user') || 'null'); } catch (e) {}
+    if (cached && cached.uid === user.uid && (cached.role === 'student' || cached.lecturerApproved === true)) return false;
+    var fb = window.LectureCastFirebase;
+    var ref = fb.db.collection(fb.Collections.USERS).doc(user.uid);
+    var snap = await ref.get();
+    var p = snap.exists ? snap.data() : null;
+    if (!p || p.role !== 'lecturer' || p.lecturerApproved === true ||
+        p.lecturerStatus === 'rejected' || p.lecturerStatus === 'revoked') return false;
+    if (!user.emailVerified) await user.reload();
+    if (!user.emailVerified) return false;
+    var token = await user.getIdToken(true);
+    var res = await fetch('/api/auth/lecturer-sync', { method: 'POST', headers: { 'Authorization': 'Bearer ' + token } });
+    if (!res.ok) return false;
+    var fresh = await ref.get();
+    if (fresh.exists) cacheProfile(fresh.data());
+    return true;
+  } catch (e) {
+    console.warn('[Approval] sync failed:', e);
+    return false;
+  }
+};
+
 /* ── Account gate ────────────────────────────────────────────────────────────
    Shows a full-screen notice instead of the page when:
    - a lecturer has not been approved yet (or was rejected / had access removed), on lecturer pages
@@ -758,6 +791,8 @@ var AccountGate = {
         if (typeof off === 'function') off();
         try {
           if (user) {
+            if (manual) { try { await user.reload(); } catch (e) {} }
+            await window.lcSyncLecturerApproval(user);
             var snap = await fb.db.collection(fb.Collections.USERS).doc(user.uid).get();
             if (snap.exists) {
               var data = snap.data();
@@ -792,7 +827,7 @@ var AccountGate = {
       suspended: 'Account suspended'
     };
     var texts = {
-      pending:   'If you signed up with an .edu.ng address, verify that email and sign in again for automatic access. Other lecturer accounts wait for administrator approval.',
+      pending:   'Using an .edu.ng email? Open the link we emailed you (check spam), then tap Check again. Other lecturer accounts wait for administrator approval.',
       rejected:  'Your request to be a lecturer was not approved.',
       revoked:   'Your lecturer access has been removed.',
       suspended: 'This account has been suspended.'
@@ -831,6 +866,19 @@ var AccountGate = {
         self.refresh(true).then(function() { chk.disabled = false; chk.textContent = 'Check again'; });
       });
     }
+    if (why === 'pending' && /\.edu\.ng$/i.test((p && p.email) || '')) {
+      var resend = button('Send verification link again', false, function() {
+        var u = window.LectureCastFirebase.auth.currentUser;
+        if (!u) { resend.textContent = 'Log out and sign in again'; return; }
+        resend.disabled = true;
+        u.sendEmailVerification().then(function() {
+          resend.textContent = 'Link sent. Check inbox and spam';
+        }).catch(function() {
+          resend.disabled = false;
+          resend.textContent = 'Could not send. Try again later';
+        });
+      });
+    }
     button('Log out', why === 'suspended', function() { signOut(); });
 
     box.appendChild(card);
@@ -861,3 +909,49 @@ document.addEventListener('DOMContentLoaded', function() { AccountGate.init(); }
     }
   } catch (e) {}
 })();
+
+/* ── Say what really failed, where, and what to do ── */
+window.LCExplain = function (err, step) {
+  var code = String((err && err.code) || '').replace('firestore/', '');
+  var raw = String((err && err.message) || err || '');
+  var L = 'Firebase login', D = 'Firebase database', S = 'Firebase settings', N = 'Your internet';
+  var wrong = [L, 'The email or password is wrong, or there is no such account.', 'Check both, or create an account.'];
+  var map = {
+    'auth/invalid-credential': wrong, 'auth/wrong-password': wrong, 'auth/user-not-found': wrong,
+    'auth/email-already-in-use': [L, 'This email already has an account.', 'Sign in instead.'],
+    'auth/invalid-email': [L, 'The email is not written correctly.', 'Correct it.'],
+    'auth/weak-password': [L, 'The password is too short.', 'Use 8 or more characters.'],
+    'auth/user-disabled': [L, 'This account was turned off.', 'Contact the admin.'],
+    'auth/user-token-expired': [L, 'Your login expired or the account changed.', 'Sign in again.'],
+    'auth/too-many-requests': [L, 'Too many tries.', 'Wait a few minutes.'],
+    'auth/network-request-failed': [N, 'Your device could not reach Firebase.', 'Check data or Wi-Fi.'],
+    'auth/web-storage-unsupported': ['Your browser', 'It is blocking storage.', 'Use Chrome, not private mode.'],
+    'auth/popup-blocked': ['Your browser', 'It blocked the Google window.', 'Allow pop-ups.'],
+    'auth/popup-closed-by-user': ['You', 'The Google window was closed.', 'Try again.'],
+    'auth/unauthorized-domain': [S, 'This web address is not allowed to sign in.', 'Add it in Authentication > Settings > Authorized domains.'],
+    'auth/operation-not-allowed': [S, 'This sign-in method is turned off.', 'Turn it on in Authentication > Sign-in method.'],
+    'permission-denied': [D + ' rules', 'The database refused this action.', 'Publish the latest rules. Lecturers must also be approved.'],
+    'unavailable': [N + ' or ' + D, 'The database could not be reached.', 'Check your connection and retry.'],
+    'resource-exhausted': [D, 'The usage limit is used up.', 'Wait for it to reset, or upgrade.']
+  };
+  var hit = map[code] || (navigator.onLine === false || /failed to fetch|network|offline|time.?out/i.test(raw)
+    ? [N, 'The request did not get through.', 'Check your connection and retry.']
+    : ['LectureCast app', raw.slice(0, 160) || 'Unknown problem.', 'Screenshot this and send it to support.']);
+  var text = (step ? 'Stopped while ' + step + '.\n' : '') + hit[1] + '\nWhere: ' + hit[0] +
+    '\nWhat to do: ' + hit[2] + (code ? '\nCode: ' + code : '');
+  try { localStorage.setItem('lc_last_error', new Date().toLocaleString() + '\n' + text); } catch (e) {}
+  return text;
+};
+
+/* ── Signed-out visitors must not see account pages ── */
+document.addEventListener('DOMContentLoaded', function () {
+  var page = location.pathname.split('/').pop();
+  if (!window._lcFirebaseConfigured ||
+      !(document.body.getAttribute('data-role') || /^(profile|schedule)(\.html)?$/.test(page))) return;
+  var off = window.LectureCastFirebase.auth.onAuthStateChanged(function (user) {
+    setTimeout(function () { off(); }, 0);
+    if (user) return;
+    try { sessionStorage.removeItem('lc_demo_user'); localStorage.removeItem('lc_cached_profile'); } catch (e) {}
+    location.replace('login.html?why=signedout');
+  });
+});
