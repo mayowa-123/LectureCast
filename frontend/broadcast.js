@@ -91,27 +91,39 @@ var BroadcastScreen = {
       var radius = select.value === 'custom' ? Number(document.getElementById('customRadiusKm').value) : Number(select.value);
       radius = LocationService.normalizeRadius(radius);
       if (!isFinite(radius) || radius < 0.1 || radius > 5) { Toast.error('Choose a location range between 100 metres and 5 kilometres.'); return; }
-      start.disabled = true; start.textContent = 'Preparing phone QR…';
+      start.disabled = true; start.textContent = 'Please wait…';
+      var label = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'Use my location and start' : 'Show phone activation QR';
       try {
-        await RoomsModule.updateLiveControls(self.roomId, { geofenceRadiusKm: radius });
+        var saving = RoomsModule.updateLiveControls(self.roomId, { geofenceRadiusKm: radius });
         self.roomData.geofenceRadiusKm = radius;
         Modal.close('preLiveSetupModal');
-        await self._beginPhoneActivation();
+        var done = await Promise.all([saving, self._beginPhoneActivation()]);
+        start.disabled = false; start.textContent = label;
+        if (!done[1]) Modal.open('preLiveSetupModal');
       } catch (e) {
         Toast.error(userFriendlyError(e, 'We could not save the class settings. Please try again.'));
-        start.disabled = false; start.textContent = 'Show phone activation QR';
+        start.disabled = false; start.textContent = label; Modal.open('preLiveSetupModal');
       }
     };
+    if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) start.textContent = 'Use my location and start';
     Modal.open('preLiveSetupModal');
   },
 
   _beginPhoneActivation: async function() {
     try {
       if (navigator.onLine === false) throw new Error('Reconnect before preparing the phone activation QR.');
+      // A phone has its own GPS, so it does not need to scan a QR code
+      var onPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent), here = null;
+      if (onPhone) {
+        Toast.info('Getting your location…');
+        here = await LocationService.getCurrentLocation();
+        if (!(here.accuracy <= LocationService.MAX_ACCURACY_METERS)) throw new Error('GPS is not accurate enough. Turn on precise location and try near a window or outside.');
+      }
       this._activationRequested = true;
       var activation = await RoomsModule.beginPhoneActivation(this.roomId);
       if (!activation || !activation.ticket || !activation.roomCode) throw new Error('The phone activation QR could not be prepared.');
-      this._showPhoneActivation(activation);
+      if (onPhone) await RoomsModule.activatePhoneLocation(this.roomId, { code: activation.roomCode, ticket: activation.ticket, lat: here.lat, lng: here.lng, accuracy: here.accuracy });
+      else this._showPhoneActivation(activation);
       return true;
     } catch (error) {
       this._activationRequested = false;
@@ -134,7 +146,7 @@ var BroadcastScreen = {
         '<div id="phoneActivationQr" style="display:inline-flex;justify-content:center;align-items:center;min-height:248px;min-width:248px;padding:12px;background:#fff;border:1px solid #d7e4e7;border-radius:12px"></div>' +
         '<div id="phoneActivationCode" style="margin:12px 0;font-size:1.15rem;letter-spacing:.18em;font-weight:800;color:#0b7186"></div>' +
         '<p id="phoneActivationStatus" role="status" aria-live="polite" style="margin:0 0 16px;color:#52656a">Waiting for your phone · QR expires in 8 minutes</p>' +
-        '<button type="button" id="closePhoneActivationBtn" class="btn btn-secondary btn-full">Close — keep waiting</button></section>';
+        '<button type="button" id="closePhoneActivationBtn" class="btn btn-full" style="background:#e3f2f5;color:#0b5666;border:2px solid #0b7186">Close — keep waiting</button></section>';
       document.body.appendChild(modal);
       document.getElementById('closePhoneActivationBtn').onclick = function() { modal.style.display = 'none'; };
     }
