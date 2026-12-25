@@ -17,7 +17,7 @@ firebase.initializeApp({
 });
 
 var lcMessaging = firebase.messaging();
-var CACHE_NAME = 'lecturecast-shell-v7';
+var CACHE_NAME = 'lecturecast-shell-v9';
 
 // Cache the complete local route shell at install time. Remote data remains
 // online-only, while a previously installed app can still open its routes and
@@ -45,6 +45,10 @@ var SHELL = [
   './student-dashboard.js', './upcoming.js', './webrtc.js',
   './manifest.json', './service-worker.js'
 ];
+
+['app', 'auth', 'firestore', 'database', 'storage'].forEach(function (name) {
+  SHELL.push('https://www.gstatic.com/firebasejs/9.23.0/firebase-' + name + '-compat.js');
+});
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
@@ -85,16 +89,19 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(request.url);
   var sameOrigin = url.origin === self.location.origin;
   var cacheableRemote = url.origin === 'https://www.gstatic.com' ||
-    url.origin === 'https://cdn.jsdelivr.net';
+    url.origin === 'https://cdn.jsdelivr.net' ||
+    url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com';
 
   if (request.method !== 'GET' || (!sameOrigin && !cacheableRemote)) return;
+  if (sameOrigin && url.pathname.indexOf('/api/') === 0) return;
 
-  if (sameOrigin && isStatic(request)) {
+  if ((sameOrigin && isStatic(request)) || cacheableRemote) {
     event.respondWith(caches.match(request).then(function (cached) {
       if (cached) return cached;
       return fetch(request).then(function (response) {
-        if (response && response.ok) {
-          caches.open(CACHE_NAME).then(function (cache) { cache.put(request, response.clone()); });
+        if (response && (response.ok || response.type === 'opaque')) {
+          var copy = response.clone();
+          caches.open(CACHE_NAME).then(function (cache) { cache.put(request, copy); });
         }
         return response;
       });
@@ -102,18 +109,23 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  // Documents prefer a fresh copy while online, but always fall back to the
-  // installed route shell when the device is offline.
-  event.respondWith(
-    fetch(request).then(function (response) {
-      if (response && response.ok) {
-        caches.open(CACHE_NAME).then(function (cache) { cache.put(request, response.clone()); });
-      }
-      return response;
-    }).catch(function () {
-      return caches.match(request).then(function (cached) {
-        return cached || (request.mode === 'navigate' ? caches.match('./index.html') : Response.error());
-      });
-    })
-  );
+  // Pages: wait 4 seconds for the network, then open the saved copy.
+  // Mobile data with no bundle looks connected but never answers.
+  var saved = function () { return caches.match(request, { ignoreSearch: true }); };
+  var network = fetch(request).then(function (response) {
+    if (response && response.ok) {
+      var copy = response.clone();
+      caches.open(CACHE_NAME).then(function (cache) { cache.put(request, copy); });
+    }
+    return response;
+  });
+  event.waitUntil(network.catch(function () {}));
+  event.respondWith(new Promise(function (resolve, reject) {
+    var timer = setTimeout(function () { saved().then(function (page) { if (page) resolve(page); }); }, 4000);
+    network.then(function (response) { clearTimeout(timer); resolve(response); }, function (error) {
+      clearTimeout(timer);
+      saved().then(function (page) { return page || caches.match('./index.html'); })
+        .then(function (page) { if (page) resolve(page); else reject(error); });
+    });
+  }));
 });
