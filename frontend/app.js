@@ -955,3 +955,32 @@ document.addEventListener('DOMContentLoaded', function () {
     location.replace('login.html?why=signedout');
   });
 });
+
+/* ── Real internet check: mobile data with no bundle still says "online" ── */
+(function () {
+  var device = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+  if (!device) return;
+  var ok = true, seen = false, fails = 0, timer;
+  try { ok = sessionStorage.getItem('lc_net') !== '0'; } catch (e) {}
+  Object.defineProperty(navigator, 'onLine', { configurable: true, get: function () { return ok && device.get.call(navigator); } });
+  function database(on) {
+    try { var db = window.LectureCastFirebase.db; (on ? db.enableNetwork() : db.disableNetwork()).catch(function () {}); } catch (e) {}
+  }
+  function set(value) {
+    if (value === ok) return;
+    ok = value;
+    try { sessionStorage.setItem('lc_net', ok ? '1' : '0'); } catch (e) {}
+    database(ok);
+    window.dispatchEvent(new Event(ok ? 'online' : 'offline'));
+  }
+  function check() {
+    clearTimeout(timer);
+    if (!device.get.call(navigator)) { timer = setTimeout(check, 10000); return; }
+    var abort = new AbortController(), limit = setTimeout(function () { abort.abort(); }, 6000);
+    fetch('/manifest.json', { method: 'HEAD', cache: 'no-store', signal: abort.signal })
+      .then(function () { seen = true; fails = 0; set(true); }, function () { if (++fails >= (seen ? 2 : 1)) set(false); })
+      .then(function () { clearTimeout(limit); timer = setTimeout(check, ok && !fails ? 30000 : 8000); });
+  }
+  document.addEventListener('DOMContentLoaded', function () { if (!ok) database(false); check(); });
+  window.addEventListener('online', function () { setTimeout(check, 0); });
+})();
