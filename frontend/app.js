@@ -1,3 +1,12 @@
+/* ── Clean addresses: show /login instead of /login.html ── */
+function lcPage() {
+  var p = window.location.pathname.split('/').pop() || 'index';
+  return p.indexOf('.') === -1 ? p + '.html' : p;
+}
+if (/\.html$/.test(window.location.pathname)) {
+  window.history.replaceState(window.history.state, '', window.location.pathname.replace(/\.html$/, '') + window.location.search + window.location.hash);
+}
+
 /* ============================================================
    LectureCast — app.js
    Global utilities: Toast, Theme, AuthState, Guard, Utils, Modal
@@ -412,7 +421,7 @@ function bindPageSwipeNavigation(role) {
     if (Math.abs(dx) < minDistance || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
 
     var items = routes();
-    var currentPath = window.location.pathname.split('/').pop() || 'index.html';
+    var currentPath = lcPage() || 'index.html';
     var currentIndex = -1;
     items.forEach(function(link, index) {
       try {
@@ -596,7 +605,7 @@ var AppShell = {
     var tabs = this._tabs[role];
     var nav = document.querySelector('nav.bottom-nav');
     if (!tabs || !nav) return;
-    var page = (window.location.pathname.split('/').pop() || 'index.html');
+    var page = lcPage();
     var self = this;
     nav.innerHTML = tabs.map(function(t) {
       return '<a href="' + t[0] + '" class="nav-item' + (t[0] === page ? ' active' : '') + '">' +
@@ -744,7 +753,7 @@ var AccountGate = {
   _openPages: ['', 'index.html', 'login.html', 'signup.html'],
 
   _page: function() {
-    return (window.location.pathname.split('/').pop() || 'index.html').toLowerCase();
+    return lcPage().toLowerCase();
   },
   _profile: function() {
     try {
@@ -891,7 +900,7 @@ document.addEventListener('DOMContentLoaded', function() { AccountGate.init(); }
 /* ── LectureCast extras (compact layout, countdowns, scheduled classes) ── */
 (function () {
   try {
-    var page = (location.pathname.split('/').pop() || 'index.html');
+    var page = lcPage();
     var plain = ['index.html', 'login.html', 'signup.html', 'broadcaster.html', 'listening-room.html'];
     if (plain.indexOf(page) === -1 && !document.getElementById('lc-compact-css')) {
       var link = document.createElement('link');
@@ -934,6 +943,7 @@ window.LCExplain = function (err, step) {
     'unavailable': [N + ' or ' + D, 'The database could not be reached.', 'Check your connection and retry.'],
     'resource-exhausted': [D, 'The usage limit is used up.', 'Wait for it to reset, or upgrade.']
   };
+  if (!map[code] && /notification/i.test(raw)) map[code] = ['Notifications on this device', raw, 'Open LectureCast in Chrome, then allow notifications for this site.'];
   var hit = map[code] || (navigator.onLine === false || /failed to fetch|network|offline|time.?out/i.test(raw)
     ? [N, 'The request did not get through.', 'Check your connection and retry.']
     : ['LectureCast app', raw.slice(0, 160) || 'Unknown problem.', 'Screenshot this and send it to support.']);
@@ -945,7 +955,7 @@ window.LCExplain = function (err, step) {
 
 /* ── Signed-out visitors must not see account pages ── */
 document.addEventListener('DOMContentLoaded', function () {
-  var page = location.pathname.split('/').pop();
+  var page = lcPage();
   if (!window._lcFirebaseConfigured ||
       !(document.body.getAttribute('data-role') || /^(profile|schedule)(\.html)?$/.test(page))) return;
   var off = window.LectureCastFirebase.auth.onAuthStateChanged(function (user) {
