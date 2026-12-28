@@ -180,7 +180,6 @@
           <input type="checkbox" id="signupNotificationOptIn">
           <span>I’d like optional class, attendance and announcement notifications. I can change this later in Profile. <span class="text-muted">Optional</span></span>
         </label>
-        <p class="body-sm text-muted">If you opt in, your browser may ask for notification permission when you create your account. You can continue if you decline.</p>
       </div>
 
       <button type="button" class="btn btn-primary btn-full btn-lg" id="step1Next">Continue</button>
@@ -280,7 +279,6 @@
           <input type="checkbox" id="signupNotificationOptInFinal">
           <span>I’d like optional class, attendance and announcement notifications. I can change this later in Profile. <span class="text-muted">Optional</span></span>
         </label>
-        <p class="body-sm text-muted">If you opt in, your browser may ask for notification permission when you create your account. You can continue if you decline.</p>
       </div>
 
       <div class="flex gap-12">
@@ -312,6 +310,8 @@
 </script>
 
   <script src="offline-store.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js"></script>
+  <script src="notifications.js"></script>
   <script src="offline-ui.js"></script>
 </body>
 </html>
