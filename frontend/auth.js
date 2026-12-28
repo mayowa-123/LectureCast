@@ -586,7 +586,7 @@ var SignupModule = {
       await db.collection(Collections.USERS).doc(uid).set(profile, { merge: !!this._existingProfile });
 
       if (wantsNotifications && notificationPermission === 'granted' && window.LectureCastNotifications) {
-        try { await window.LectureCastNotifications.enablePush(true); } catch (pushError) { console.warn('[Signup] Push setup skipped:', pushError.message); }
+        try { await Promise.race([window.LectureCastNotifications.enablePush(true), new Promise(function (done) { setTimeout(done, 8000); })]); } catch (pushError) { console.warn('[Signup] Push setup skipped:', pushError.message); }
       }
 
       // Save to sessionStorage for immediate use
