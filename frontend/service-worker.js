@@ -17,7 +17,7 @@ firebase.initializeApp({
 });
 
 var lcMessaging = firebase.messaging();
-var CACHE_NAME = 'lecturecast-shell-v9';
+var CACHE_NAME = 'lecturecast-shell-v11';
 
 // Cache the complete local route shell at install time. Remote data remains
 // online-only, while a previously installed app can still open its routes and
@@ -46,7 +46,7 @@ var SHELL = [
   './manifest.json', './service-worker.js'
 ];
 
-['app', 'auth', 'firestore', 'database', 'storage'].forEach(function (name) {
+['app', 'auth', 'firestore', 'database', 'storage', 'messaging'].forEach(function (name) {
   SHELL.push('https://www.gstatic.com/firebasejs/9.23.0/firebase-' + name + '-compat.js');
 });
 
@@ -111,7 +111,12 @@ self.addEventListener('fetch', function (event) {
 
   // Pages: wait 4 seconds for the network, then open the saved copy.
   // Mobile data with no bundle looks connected but never answers.
-  var saved = function () { return caches.match(request, { ignoreSearch: true }); };
+  var saved = function () {
+    return caches.match(request, { ignoreSearch: true }).then(function (page) {
+      if (page || !sameOrigin || url.pathname.indexOf('.') !== -1) return page;
+      return caches.match('.' + url.pathname + '.html', { ignoreSearch: true });
+    });
+  };
   var network = fetch(request).then(function (response) {
     if (response && response.ok) {
       var copy = response.clone();
