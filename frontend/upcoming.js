@@ -35,7 +35,7 @@
   var fb = window.LectureCastFirebase;
   if (!fb || !fb.auth || !fb.db) return;
 
-  var path = (location.pathname.split('/').pop() || '');
+  var path = lcPage();
   var onDashboard = path === 'student-dashboard.html';
   var onClasses = path === 'student-classes.html';
   if (!onDashboard && !onClasses) return;
