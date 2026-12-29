@@ -75,7 +75,12 @@ var StudentClassesPage = {
         (link ? '<p><a href="' + scEsc(link.replace(/[.,)]+$/, '')) + '" target="_blank" rel="noopener" class="text-primary font-semibold">Tap here to create it</a>, wait a minute, then reload.</p>' : '') +
         '</div>';
     } else {
-      el.innerHTML = '<div class="empty-state"><p>Could not load this list. Check your connection and try again.</p></div>';
+      var message = containerId === 'upcomingClassesList'
+        ? 'We could not retrieve your upcoming classes just now. They will appear here once your lecturer sets a schedule.'
+        : containerId === 'recentClassesList'
+          ? 'We could not retrieve your recent classes just now.'
+          : 'We could not retrieve your class list just now. Classes you join will appear here; if you are new, join one from the Home tab to get started.';
+      el.innerHTML = '<div class="empty-state"><p>' + message + '</p></div>';
     }
   },
 
@@ -194,7 +199,7 @@ var StudentClassesPage = {
       .slice(0, 5);
 
     if (!upcoming.length) {
-      container.innerHTML = '<div class="empty-state"><p>No upcoming classes. Your lecturers have not set times yet.</p></div>';
+      container.innerHTML = '<div class="empty-state"><p>No upcoming classes have been scheduled yet. When a lecturer sets a schedule, it will appear here.</p></div>';
       return;
     }
 

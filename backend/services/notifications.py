@@ -25,11 +25,11 @@ def _utc_now():
 
 # ── Notification categories and per-user preferences ──────
 # 'account' is always delivered (security / approval / support replies).
-# 'announcements' is opt-in (off until the user turns it on).
+# User-configurable categories start enabled; users can turn any of them off.
 CATEGORY_DEFAULTS = {
     'classes': True,
     'attendance': True,
-    'announcements': False,
+    'announcements': True,
 }
 ALWAYS_ON = ('account', 'admin')
 

@@ -273,6 +273,8 @@
             '<input type="checkbox" class="lc-n-sw" data-lc-pref="' + row.key + '"' + (prefs[row.key] ? ' checked' : '') + '></label>';
         }).join('') +
         '<div class="lc-n-row"><span><strong>Account and security</strong><small>Approvals, support replies and account changes. Always on.</small></span>' +
+        '<input type="checkbox" class="lc-n-sw" checked disabled></div>' +
+        '<div class="lc-n-row"><span><strong>Administration</strong><small>Important service and administrative updates. Always on.</small></span>' +
         '<input type="checkbox" class="lc-n-sw" checked disabled></div>';
 
       Array.prototype.forEach.call(box.querySelectorAll('[data-lc-pref]'), function (input) {

@@ -17,7 +17,7 @@ firebase.initializeApp({
 });
 
 var lcMessaging = firebase.messaging();
-var CACHE_NAME = 'lecturecast-shell-v13';
+var CACHE_NAME = 'lecturecast-shell-v14';
 
 // Cache the complete local route shell at install time. Remote data remains
 // online-only, while a previously installed app can still open its routes and
