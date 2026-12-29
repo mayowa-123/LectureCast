@@ -994,3 +994,11 @@ document.addEventListener('DOMContentLoaded', function () {
   document.addEventListener('DOMContentLoaded', function () { if (!ok) database(false); check(); });
   window.addEventListener('online', function () { setTimeout(check, 0); });
 })();
+
+/* ── Door to past classes and files ── */
+document.addEventListener('DOMContentLoaded', function () {
+  if (!/-dashboard\.html$/.test(lcPage())) return;
+  var link = document.createElement('a');
+  link.href = 'recap.html'; link.className = 'btn btn-primary btn-full'; link.textContent = 'Past classes & files';
+  (document.querySelector('main') || document.body).prepend(link);
+});
