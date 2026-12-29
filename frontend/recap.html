@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Past classes — LectureCast</title><link rel="stylesheet" href="main.css">
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+</head><body style="padding:16px">
+<p><a href="index.html">← Home</a></p><div id="box" style="word-break:break-word"></div>
+<script src="firebase-config.js"></script><script src="app.js"></script>
+<script>
+(function () {
+  var fb = window.LectureCastFirebase, box = document.getElementById('box');
+  var id = new URLSearchParams(location.search).get('id');
+  function add(tag, text, cls) { var e = document.createElement(tag); e.textContent = text || ''; if (cls) e.className = cls; e.style.whiteSpace = 'pre-line'; box.appendChild(e); return e; }
+  async function api(path, body) {
+    var token = await fb.auth.currentUser.getIdToken();
+    var r = await fetch('/api/materials' + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } });
+    var j = await r.json();
+    if (!r.ok) throw new Error(j.message || j.error || 'Server error ' + r.status);
+    return j.data;
+  }
+  function when(iso) {
+    return iso ? new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Date not saved';
+  }
+  async function show() {
+    if (!id) {
+      add('h1', 'Past classes');
+      var list = await api('');
+      if (!list.length) add('p', 'No classes yet.');
+      list.forEach(function (c) { add('a', c.code + ' — ' + c.title + '\n' + when(c.date), 'btn btn-secondary btn-full').href = 'recap.html?id=' + c.id; });
+      return;
+    }
+    var d = await api('/' + id);
+    add('h1', d.code); add('p', d.title + '\n' + when(d.date));
+    if (!d.owner) add('p', 'Your attendance: ' + d.attendance);
+    add('h3', 'Notes');
+    var note = (await fb.rtdb.ref(RTPaths.roomNotes(id)).once('value')).val();
+    add('p', (note && note.content) || 'No notes for this class.');
+    add('h3', 'Files');
+    if (!d.files.length) add('p', d.filesReady ? 'No files yet.' : 'File storage is not set up yet.');
+    d.files.forEach(function (f) { add('a', '⬇ ' + f.name, 'btn btn-secondary btn-full').href = f.url; });
+    if (!d.owner || !d.filesReady) return;
+    add('p', 'Add a PDF, slides or picture (up to 20 MB):');
+    var input = add('input'); input.type = 'file'; input.accept = '.pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg';
+    input.onchange = async function () {
+      var file = input.files[0];
+      if (!file) return;
+      if (file.size > 20 * 1024 * 1024) return alert('That file is over 20 MB.');
+      input.disabled = true;
+      try {
+        var u = await api('/' + id + '/upload', { name: file.name });
+        var r = await fetch(u.uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+        if (!r.ok) throw new Error('Upload failed (' + r.status + ')');
+        location.href = 'recap.html?id=' + id;
+      } catch (e) { input.disabled = false; alert(LCExplain(e, 'uploading the file')); }
+    };
+  }
+  var off = fb.auth.onAuthStateChanged(function (user) {
+    setTimeout(function () { off(); }, 0);
+    if (!user) return location.replace('login.html');
+    show().catch(function (e) { add('p', LCExplain(e, 'loading this page')); });
+  });
+})();
+</script></body></html>
